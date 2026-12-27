@@ -1,0 +1,1415 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Codex Bridge</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --base: #0d1015;
+      --panel: #13171e;
+      --raised: #1a2029;
+      --line: #29313c;
+      --text: #e7ecf3;
+      --muted: #99a6b9;
+      --mint: #75e5c5;
+      --red: #ff989e;
+      --mono: ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+      --pad: clamp(14px, 2vw, 32px);
+      font: 14px/1.5 system-ui, sans-serif;
+      background: var(--base);
+      color: var(--text);
+    }
+    * { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: #384454 transparent }
+    [hidden] { display: none !important }
+    body, h1, h2, p, pre { margin: 0 }
+    body { display: flex; flex-direction: column; height: 100vh; height: 100dvh }
+    button, input, textarea, select {
+      font: inherit;
+      color: inherit;
+      background: var(--base);
+      border: 1px solid #343e4b;
+      border-radius: 8px;
+      min-width: 0;
+      padding: 8px 10px;
+    }
+    input, textarea, select { width: 100% }
+    select, input, button { height: 38px }
+    select { padding-block: 0 }
+    textarea { display: block; resize: vertical }
+    input::placeholder, textarea::placeholder { color: #8794a8 }
+    button, select { cursor: pointer }
+    button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      background: var(--raised);
+      font-weight: 550;
+      white-space: nowrap;
+      padding: 0 14px;
+    }
+    button:hover:enabled, button[aria-expanded="true"] { background: #242e39; border-color: #556478 }
+    button:disabled { opacity: .5; cursor: default }
+    :focus-visible { outline: 2px solid var(--mint); outline-offset: 2px }
+    button.primary { color: #0b2521; background: var(--mint); border-color: transparent }
+    button.primary:hover:enabled { background: #99f1d5 }
+    button.flat { background: none; border-color: transparent; padding: 5px; height: auto }
+    svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round }
+    .row { display: flex; align-items: center; gap: 8px; min-width: 0 }
+    .grow { flex: 1; min-width: 0 }
+    .wrap { flex-wrap: wrap }
+    .small, label, time { font-size: 12px; color: var(--muted) }
+    .mono, pre, #cwd { font-family: var(--mono) }
+    .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+    header { background: var(--panel); padding: 13px 20px; border-bottom: 1px solid var(--line) }
+    h1 { font-size: 17px; letter-spacing: -.5px; margin-right: 16px; white-space: nowrap }
+    .mark { width: 29px; height: 29px; color: var(--mint) }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      max-width: 100%;
+      padding: 3px 9px;
+      font-size: 12px;
+      border: 1px solid var(--line);
+      border-radius: 20px;
+      color: #c1cbda;
+      background: var(--panel);
+      overflow-wrap: anywhere;
+    }
+    .dot::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: currentColor }
+    [data-state="completed"] { color: var(--mint); background: #133029; border-color: #24483f }
+    [data-state="running"] { color: #90c4ff; background: #172942; border-color: #274367 }
+    [data-state="queued"] { color: #eaca84; background: #332b1d; border-color: #4a3d27 }
+    [data-state="failed"], #cancel, .error { color: var(--red); background: #301d25; border-color: #56303a }
+    .header-status { position: relative }
+    #active { white-space: nowrap; background: var(--raised) }
+    #quota { margin-left: auto; height: 30px; font-variant-numeric: tabular-nums }
+    #quota:not([data-state]) { color: var(--muted) }
+    #quota::after { content: ""; flex: none; width: 5px; height: 5px; margin: -3px 2px 0 1px; border: solid currentColor; border-width: 0 1px 1px 0; transform: rotate(45deg) }
+    #quota[aria-expanded="true"]::after { transform: rotate(225deg); margin-top: 3px }
+    .quota-bar { display: block; height: 6px; border-radius: 6px; background: #8998b038; overflow: hidden }
+    .quota-bar > span { display: block; height: 100%; border-radius: inherit; background: currentColor }
+    #quota .quota-bar { flex: 0 0 42px; height: 4px }
+    #quota-panel {
+      position: absolute;
+      z-index: 3;
+      top: calc(100% + 8px);
+      right: 0;
+      width: min(360px, 100vw - 32px);
+      max-height: min(65dvh, 520px);
+      overflow: auto;
+      overflow-wrap: anywhere;
+      padding: 15px;
+      border-radius: 12px;
+      border: 1px solid #384454;
+      background: var(--panel);
+      box-shadow: 0 12px 36px #0007;
+      font-size: 13px;
+    }
+    #quota-details { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr) }
+    .quota-window { display: grid; gap: 7px; border-top: 1px solid var(--line); padding-top: 10px }
+    .quota-window strong { margin-right: auto }
+    #quota-refresh { width: 100%; height: 32px; margin-top: 14px }
+    #refresh { height: 34px; font-size: 13px }
+    #menu, #shade { display: none }
+    .layout { display: flex; flex: 1; min-height: 0; position: relative }
+    aside, aside section, main { display: flex; flex-direction: column; min-height: 0 }
+    aside { width: clamp(280px, 25vw, 350px); background: var(--panel); border-right: 1px solid var(--line) }
+    #new { margin: 16px 16px 12px; color: var(--mint); border-color: #305249; background: #172b29 }
+    #new:hover { background: #20403a }
+    #tabs { margin: 0 16px; padding: 3px; gap: 3px; border-radius: 10px; background: var(--base); border: 1px solid var(--line) }
+    #tabs button { flex: 1; height: 31px; padding: 0 4px; border-radius: 7px; font-size: 12px; gap: 5px }
+    #tabs [aria-selected="false"]:not(:hover) { color: var(--muted); border-color: transparent; background: transparent }
+    #tabs [aria-selected="true"] { color: var(--mint); border-color: #305249; background: #192e2c }
+    #jobs-count { font: 600 11px/17px system-ui, sans-serif; min-width: 17px; padding: 0 5px; border-radius: 9px; color: #a6d5ff; background: #21426a }
+    aside section { flex: 1; padding: 0 8px 8px }
+    .hint { margin: 9px 8px 11px; font-size: 11px; color: var(--muted) }
+    #session-search, #project-filter, #load-more { flex: none; margin: 0 8px 6px; width: auto; height: 32px; font-size: 13px }
+    #project-filter { margin-bottom: 10px; font-size: 12px; color: #c1cbda }
+    #load-more { margin-block: 5px 2px; font-size: 12px }
+    .list { flex: 1; overflow: auto; padding: 2px }
+    .list > p { padding: 12px 8px; font-size: 13px; color: var(--muted) }
+    .entry {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 5px;
+      width: 100%;
+      height: auto;
+      padding: 10px;
+      margin-bottom: 3px;
+      text-align: left;
+      font-size: 13px;
+      font-weight: 450;
+      background: transparent;
+      border-color: transparent;
+    }
+    .entry:hover:enabled { border-color: transparent; background: var(--raised) }
+    .entry[aria-current="true"] { background: #192e2c; border-color: #305249 }
+    .entry .pill { padding: 1px 7px; font-size: 11px }
+    .session-title {
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      overflow-wrap: anywhere;
+      white-space: normal;
+      color: var(--text);
+      font-weight: 600;
+    }
+    #sessions .row { gap: 5px }
+    #sessions .pill { display: block; min-width: 0; color: #9fd6ff; background: #172737; border-color: #293e52 }
+    #sessions .project { color: var(--mint); background: #142a28; border-color: #294842 }
+    #sessions .source { flex-shrink: 0; max-width: 35% }
+    time { flex: none; margin-left: auto }
+    main { overflow: auto; flex: 1; min-width: 0 }
+    main > * { flex-shrink: 0 }
+    .toolbar { padding: 16px var(--pad); background: var(--panel); border-bottom: 1px solid var(--line) }
+    .fields { align-items: flex-end; gap: 12px }
+    label { display: grid; gap: 5px; min-width: 0; font-weight: 550 }
+    label :is(input, select, textarea) { font-size: 13px; font-weight: 400; color: var(--text) }
+    #thread, #resume-hint { margin-top: 10px }
+    #thread { min-width: 0; padding: 2px 4px 2px 10px; color: var(--mint); background: #172b29; border-color: #305249 }
+    #thread button { flex: none }
+    #rename { font-size: 12px; padding: 2px 7px; border-radius: 14px; border-color: #305249 }
+    #rename-form { margin-top: 10px; max-width: 600px }
+    #rename-form > * { font-size: 13px; height: 32px; padding-inline: 9px }
+    #resume-hint { color: var(--muted); background: var(--raised) }
+    #clear-thread { font-size: 18px; line-height: 1; padding: 3px 6px; border-radius: 18px }
+    .model-controls { margin-top: 10px }
+    .model-controls select { flex: 1 1 144px; height: 34px; font-size: 13px }
+    #model { flex: 2 1 200px }
+    .error { white-space: pre-wrap; overflow-wrap: anywhere; padding: 10px 14px; border-radius: 8px; font-size: 13px }
+    #notice { margin: 12px var(--pad) 0 }
+    #reader { display: flex; flex: 1 0 155px; overflow: auto; padding: 20px var(--pad) }
+    #welcome { margin: auto; text-align: center; color: var(--muted); font-size: 13px }
+    #welcome svg { width: 96px; height: 76px; color: var(--mint); stroke-width: 1.5 }
+    #welcome h2 { color: var(--text); text-transform: none; letter-spacing: -.5px; font-size: 21px; padding: 10px 0 4px }
+    #job, #history { width: 100%; min-width: 0; margin-bottom: auto }
+    #history { max-width: 900px; margin-inline: auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px }
+    .session-meta { padding-bottom: 14px; border-bottom: 1px solid var(--line) }
+    .session-meta .truncate { display: block; font-weight: 600; background: var(--raised) }
+    #session-model-info { flex-basis: 100%; gap: 6px }
+    .message { padding: 6px 0; min-width: 0 }
+    .message.user { justify-self: end; max-width: 90%; padding: 12px 16px; background: #172b29; border: 1px solid #305249; border-radius: 14px 14px 3px 14px }
+    .message > strong { display: block; font-size: 12px; margin-bottom: 5px; color: var(--mint) }
+    .message.user > strong { color: #b0c9c4 }
+    .md-body { line-height: 1.7; overflow-wrap: anywhere; min-width: 0 }
+    .message.user .md-body, #output.live { white-space: pre-wrap }
+    .md-body > * { margin: 0 }
+    .md-body > * + * { margin-top: .8em }
+    .md-body :is(h3, h4) { line-height: 1.4; margin-top: 1.2em }
+    .md-body > :first-child { margin-top: 0 }
+    .md-body h3 { font-size: 1.25em }
+    .md-body h4 { font-size: 1.1em }
+    .md-body :is(ul, ol) { padding-left: 1.7em }
+    .md-body li + li { margin-top: .25em }
+    .md-body blockquote { border-left: 3px solid #40576c; padding-left: 1em; color: #b8c6db }
+    .md-body code { font: .92em/1.6 var(--mono); background: var(--raised); border-radius: 4px; padding: .12em .32em; white-space: pre-wrap }
+    .code-block { overflow: auto; padding: 12px 16px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; tab-size: 4 }
+    .code-block code { white-space: pre; background: none; padding: 0 }
+    .md-link { text-decoration: underline; text-underline-offset: 3px }
+    .md-link-external { color: #6cb6ff }
+    .md-link-local { color: #75e5c5 }
+    .md-link:hover { text-decoration-thickness: 2px }
+    #meta, #job-error { margin-bottom: 14px }
+    #output:empty::before { content: attr(data-placeholder); color: var(--muted) }
+    #steer-form { padding: 12px var(--pad) 0 }
+    #composer {
+      margin: 14px var(--pad) var(--pad);
+      padding: 13px;
+      border: 1px solid #3a4553;
+      border-radius: 14px;
+      background: var(--panel);
+    }
+    #composer:focus-within { border-color: #589988; box-shadow: 0 0 0 2px #75e5c510 }
+    #prompt { border: none; outline: none; background: transparent; padding: 0 3px; min-height: 46px; max-height: 32vh; margin-bottom: 10px }
+    #send { margin-left: auto; height: 34px; min-width: 88px }
+    kbd { font: 11px var(--mono); border: 1px solid #36404e; border-radius: 4px; padding: 2px 4px }
+    @media (max-width: 1000px) {
+      .fields { gap: 8px }
+      .fields > label:first-child { flex: 1 0 100% }
+      .fields > label { flex: 1 }
+    }
+    @media (max-width: 820px) {
+      header { padding: 10px 14px }
+      h1 { margin-right: 0 }
+      #menu { display: inline-flex }
+      aside { position: absolute; inset: 0 auto 0 0; z-index: 2; width: min(320px, 88vw) }
+      body:not(.browsing) aside { display: none }
+      .browsing #shade { display: block; position: absolute; inset: 0; height: 100%; width: 100%; background: #0009; border: 0; z-index: 1 }
+      .header-status { order: 1; flex-basis: 100% }
+      #active { margin-left: auto }
+      #version { font-size: 11px }
+    }
+    @media (max-width: 680px) {
+      #refresh { padding: 6px }
+      #refresh span { display: none }
+      #model { flex-basis: 100% }
+      #service-tier { flex-basis: 106px }
+      .toolbar { padding-block: 10px }
+      .fields > label { flex: 1 0 35% }
+      #steer-form { flex-wrap: wrap }
+      #steer-form input { flex: 1 0 100% }
+      #composer { padding: 10px }
+      button { font-size: 13px; padding-inline: 10px }
+    }
+    @media (max-height: 600px) {
+      #welcome svg { display: none }
+      #reader { flex-basis: 110px; padding-block: 10px }
+      #prompt { height: 46px; margin-bottom: 4px }
+      #composer { margin-block: 8px; padding: 8px }
+    }
+  </style>
+</head>
+<body>
+  <header class="row wrap">
+    <button class="flat" id="menu" aria-label="Sessions and jobs" aria-controls="sidebar" aria-expanded="false">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18M3 12h18M3 19h18"/></svg>
+    </button>
+    <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+      <rect x="2" y="3" width="28" height="26" rx="7" fill="#17342f"/>
+      <path d="m9 11 5 5-5 5m8 0h6" stroke-width="2.5"/>
+    </svg>
+    <h1>Codex Bridge</h1>
+    <div class="header-status row wrap grow">
+      <div id="health" class="row wrap">
+        <span class="pill dot">app-server</span><span class="pill dot">exec-json</span>
+      </div>
+      <button id="quota" class="pill" lang="zh" aria-expanded="false" aria-controls="quota-panel">额度…</button>
+      <section id="quota-panel" lang="zh" aria-label="账户额度" hidden>
+        <div id="quota-details" aria-live="polite">额度…</div>
+        <button id="quota-refresh">刷新额度</button>
+      </section>
+    </div>
+    <span class="pill" id="active">– active</span>
+    <button id="refresh" aria-label="Refresh" title="Refresh">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10a8 8 0 1 0-1.2 7M20 4v6h-6"/></svg>
+      <span>Refresh</span>
+    </button>
+  </header>
+
+  <div class="layout">
+    <button id="shade" aria-label="Close sidebar" tabindex="-1"></button>
+    <aside id="sidebar" aria-label="History">
+      <button id="new">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg>
+        New Conversation
+      </button>
+      <div class="row" id="tabs" role="tablist" aria-label="History">
+        <button id="sessions-tab" role="tab" aria-selected="true" aria-controls="sessions-panel">Sessions 会话</button>
+        <button id="jobs-tab" role="tab" aria-selected="false" aria-controls="jobs-panel" tabindex="-1">
+          Jobs 任务 <span id="jobs-count" aria-live="polite" hidden></span>
+        </button>
+      </div>
+      <section id="sessions-panel" role="tabpanel" aria-labelledby="sessions-tab">
+        <p class="hint" lang="zh">完整多轮对话历史（含 VS Code / CLI / Bridge）</p>
+        <input id="session-search" type="search" placeholder="Search Codex sessions…" aria-label="Search Codex sessions" autocomplete="off">
+        <select id="project-filter" aria-label="Filter sessions by project">
+          <option value="">All projects</option>
+        </select>
+        <div id="sessions" class="list"><p>Loading sessions…</p></div>
+        <button id="load-more" hidden>Load more</button>
+      </section>
+      <section id="jobs-panel" role="tabpanel" aria-labelledby="jobs-tab" hidden>
+        <p class="hint" lang="zh">通过 codex-bridge 发起的每一次具体执行</p>
+        <div id="jobs" class="list"><p>Loading jobs…</p></div>
+      </section>
+    </aside>
+
+    <main>
+      <div class="toolbar">
+        <div class="row wrap fields">
+          <label class="grow">Working directory (cwd)
+            <input id="cwd" spellcheck="false" autocomplete="off" placeholder="/path/to/your/project">
+          </label>
+          <label>Mode
+            <select id="mode">
+              <option value="read-only">read-only</option><option value="workspace-write">workspace-write</option><option value="danger-full-access" selected>danger-full-access</option>
+            </select>
+          </label>
+          <label>Backend
+            <select id="backend"><option>auto</option><option>app-server</option><option>exec-json</option></select>
+          </label>
+        </div>
+        <div class="row wrap model-controls" lang="zh">
+          <select id="model" aria-label="模型">
+            <option value="">模型: 默认</option>
+          </select>
+          <select id="effort" aria-label="努力程度">
+            <option value="">努力程度: 默认</option>
+          </select>
+          <select id="service-tier" aria-label="Fast 模式">
+            <option value="">Fast: 默认</option>
+            <option value="priority">Fast: 开启</option>
+            <option value="default">Fast: 关闭</option>
+          </select>
+        </div>
+        <div class="row wrap">
+          <div class="pill" id="thread" hidden>
+            <span id="thread-id" class="truncate"></span>
+            <button id="rename" class="flat" aria-expanded="false" aria-controls="rename-form">Rename</button>
+            <button id="clear-thread" class="flat" aria-label="Clear thread" title="Clear thread">×</button>
+          </div>
+          <span class="pill" id="resume-hint" hidden></span>
+        </div>
+        <form class="row" id="rename-form" hidden>
+          <input class="grow" id="session-name" aria-label="Session name" autocomplete="off" required>
+          <button class="primary" id="save-name">Save</button>
+          <button type="button" id="cancel-rename">Cancel</button>
+        </form>
+      </div>
+      <div id="notice" role="alert" class="row error" hidden>
+        <span class="grow"></span><button class="flat" aria-label="Dismiss error">×</button>
+      </div>
+      <div id="reader" tabindex="0" aria-label="Conversation and job output">
+        <div id="welcome">
+          <svg viewBox="0 0 96 76" aria-hidden="true">
+            <rect x="25" y="6" width="60" height="48" rx="8" stroke="#324353" fill="#171e27" transform="rotate(10 55 30)"/>
+            <rect x="10" y="15" width="66" height="52" rx="9" stroke="#467268" fill="#152826"/>
+            <path d="M11 28h64" stroke="#34554e"/>
+            <path d="M18 22h1m5 0h1m5 0h1M26 39l8 8-8 8m15-1h11" stroke-width="2.6"/>
+          </svg>
+          <h2>Start a conversation</h2>
+          <p>Send a prompt below or choose a session to continue.</p>
+        </div>
+        <section id="history" aria-label="Session history" hidden></section>
+        <section id="job" hidden>
+          <div id="meta" class="row wrap"></div>
+          <div id="job-error" class="error" role="alert" hidden></div>
+          <div id="output" class="md-body"></div>
+        </section>
+      </div>
+      <form class="row" id="steer-form" hidden>
+        <input id="steer" class="grow" placeholder="Add a mid-turn instruction…" aria-label="Steer" required>
+        <button id="send-steer">Send Steer</button>
+        <button type="button" id="cancel">Cancel</button>
+      </form>
+      <form id="composer">
+        <textarea id="prompt" rows="3" aria-label="Prompt" placeholder="Ask Codex to work on a task…" required></textarea>
+        <div class="row small">
+          <span><kbd>Ctrl</kbd> / <kbd>⌘</kbd> + <kbd>Enter</kbd> to send</span>
+          <button class="primary" id="send">Send
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg>
+          </button>
+        </div>
+      </form>
+    </main>
+  </div>
+
+  <script type="module">
+    const $ = id => document.getElementById(id);
+    const terminal = status => ['completed', 'failed', 'cancelled'].includes(status);
+    const describe = value => typeof value === 'string' ? value : JSON.stringify(value, null, 2);
+    const defaultDirectory = $('cwd').placeholder;
+    let selected = null;
+    let thread = null;
+    let cwdEdited = false;
+
+    function element(tag, text, className) {
+      const node = document.createElement(tag);
+      if (text != null) node.textContent = text;
+      if (className) node.className = className;
+      return node;
+    }
+
+    function resolveLink(rawTarget) {
+      const target = rawTarget.trim();
+      if (/^(javascript|data|vbscript):/i.test(target)) return null;
+      if (/^https?:\/\//i.test(target)) return { href: target, kind: 'external', title: target };
+
+      let filePath = target;
+      let lineLabel = '';
+      let hashFragment = '';
+      if (/^file:\/\//i.test(target)) {
+        filePath = target.slice(7).replace(/^localhost(?=\/)/i, '');
+        const hash = filePath.indexOf('#');
+        if (hash >= 0) {
+          const fragment = filePath.slice(hash);
+          if (/^#L\d+(?:-L?\d+)?$/i.test(fragment)) hashFragment = lineLabel = fragment;
+          filePath = filePath.slice(0, hash);
+        }
+        try { filePath = decodeURIComponent(filePath); } catch { /* Keep literal percent signs. */ }
+      } else {
+        const line = /#L\d+(?:-L?\d+)?$|:(\d+)(?::\d+)?$/i.exec(filePath);
+        if (line) {
+          lineLabel = line[0];
+          hashFragment = line[1] ? '#L' + line[1] : lineLabel;
+          filePath = filePath.slice(0, line.index);
+        }
+      }
+      if (!filePath.startsWith('/') && !filePath.startsWith('~/')) return null;
+      return {
+        href: '/files?path=' + encodeURIComponent(filePath) + hashFragment,
+        kind: 'local', title: filePath + lineLabel
+      };
+    }
+
+    // The opening "[label](" has already been consumed. Angle brackets quote
+    // the entire path, while ordinary destinations may contain nested parentheses.
+    function linkTarget(text, start) {
+      if (text[start] === '<') {
+        const end = text.indexOf('>)', start + 1);
+        if (end >= 0) return { target: text.slice(start + 1, end), end: end + 2 };
+        return null;
+      }
+      let depth = 1;
+      for (let i = start; i < text.length; i++) {
+        if (text[i] === '(') depth++;
+        if (text[i] === ')' && --depth === 0) return { target: text.slice(start, i), end: i + 1 };
+      }
+      return null;
+    }
+
+    function bareUrl(text) {
+      let depth = 0;
+      for (let i = 0; i < text.length; i++) {
+        if (text[i] === '(') depth++;
+        if (text[i] === ')' && --depth < 0) return text.slice(0, i);
+      }
+      return text.replace(/[.,;:!?，。；：！？、）\]]+$/, '');
+    }
+
+    function renderInline(text, allowLinks = true) {
+      const content = document.createDocumentFragment();
+      const tokens = /`([^`]+)`|\*\*((?:`[^`]*`|[^`])+?)\*\*|\[([^\[\]]+)\]\(|\bhttps?:\/\/[^\s<>"`]+/gi;
+      let offset = 0;
+      let match;
+      while ((match = tokens.exec(text))) {
+        const [token, code, bold, label] = match;
+        if (match.index > offset) content.append(text.slice(offset, match.index));
+        if (code != null) {
+          content.append(element('code', code));
+        } else if (bold != null) {
+          const strong = element('strong');
+          strong.append(renderInline(bold, allowLinks));
+          content.append(strong);
+        } else if (allowLinks) {
+          const destination = label ? linkTarget(text, tokens.lastIndex) : null;
+          const target = label ? destination?.target : bareUrl(token);
+          if (destination) tokens.lastIndex = destination.end;
+          else if (!label) tokens.lastIndex = match.index + target.length;
+          const link = target && resolveLink(target);
+          if (link) {
+            const anchor = element('a', null, 'md-link md-link-' + link.kind);
+            anchor.href = link.href;
+            anchor.target = '_blank';
+            anchor.rel = 'noopener noreferrer';
+            anchor.title = link.title;
+            anchor.append(label ? renderInline(label, false) : target);
+            content.append(anchor);
+          } else {
+            content.append(text.slice(match.index, tokens.lastIndex));
+          }
+        } else {
+          content.append(token);
+        }
+        offset = tokens.lastIndex;
+      }
+      if (offset < text.length) content.append(text.slice(offset));
+      return content;
+    }
+
+    function renderMarkdown(text) {
+      const content = document.createDocumentFragment();
+      const lines = text.split(/\r\n?|\n/);
+      let group;
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        if (!line.trim()) {
+          group = null;
+          continue;
+        }
+        if (/^\s*```/.test(line)) {
+          const start = ++i;
+          while (i < lines.length && !/^\s*```\s*$/.test(lines[i])) i++;
+          const pre = element('pre', null, 'code-block');
+          pre.append(element('code', lines.slice(start, i).join('\n')));
+          content.append(pre);
+          group = null;
+          continue;
+        }
+        const heading = /^(#{1,4})\s+(.+)$/.exec(line);
+        if (heading) {
+          const title = element(heading[1].length <= 2 ? 'h3' : 'h4');
+          title.append(renderInline(heading[2]));
+          content.append(title);
+          group = null;
+          continue;
+        }
+        const entry = /^\s*([-*]|\d+\.|>)\s+(.*)$/.exec(line);
+        const tag = !entry ? 'p' : entry[1] === '>' ? 'blockquote' : entry[1].endsWith('.') ? 'ol' : 'ul';
+        if (group?.localName !== tag) {
+          group = element(tag);
+          content.append(group);
+        }
+        if (tag === 'ul' || tag === 'ol') {
+          const item = element('li');
+          item.append(renderInline(entry[2]));
+          group.append(item);
+        } else {
+          if (group.hasChildNodes()) group.append(element('br'));
+          group.append(renderInline(entry ? entry[2] : line));
+        }
+      }
+      return content;
+    }
+
+    function pill(text, state, title) {
+      const node = element('span', text, 'pill');
+      if (state) node.dataset.state = state;
+      if (title) node.title = title;
+      return node;
+    }
+
+    function sourceLabel(source) {
+      if (source === 'thread') return '会话记录';
+      if (source === 'job') return '任务记录';
+      if (source === 'config') return '全局配置';
+      return '';
+    }
+
+    function fastModeValue(tierOrBool) {
+      if (typeof tierOrBool === 'boolean') return tierOrBool;
+      if (!tierOrBool) return null;
+      return ['priority', 'fast'].includes(String(tierOrBool).toLowerCase());
+    }
+
+    function modePill(label, enabled, title) {
+      const status = enabled === true ? '已开启' : enabled === false ? '未开启' : '未知';
+      const node = pill(label + ': ' + status, enabled === true ? 'completed' : null, title);
+      if (enabled === true) node.classList.add('dot');
+      return node;
+    }
+
+    function showError(error) {
+      $('notice').hidden = !error;
+      $('notice').firstElementChild.textContent = error?.message || error || '';
+    }
+
+    async function request(path, body) {
+      const response = await fetch(path, body === undefined ? { cache: 'no-store' } : {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error?.message || response.statusText);
+      return { data, headers: response.headers };
+    }
+
+    async function api(path, body) {
+      return (await request(path, body)).data;
+    }
+
+    function renderHealth(health) {
+      function backend(name, info) {
+        const status = info?.ok ? 'available' : 'unavailable';
+        const badge = pill(name, info?.ok ? 'completed' : 'failed', info?.error || status);
+        badge.classList.add('dot');
+        badge.setAttribute('aria-label', name + ' ' + status);
+        return badge;
+      }
+      $('health').replaceChildren(backend('app-server', health.appServer), backend('exec-json', health.execJson));
+      const version = health.appServer?.version || health.execJson?.version;
+      if (version) {
+        const cli = element('span', version, 'pill mono');
+        cli.id = 'version';
+        $('health').append(cli);
+      }
+      $('active').textContent = (health.activeJobs ?? '–') + ' active';
+      if (!cwdEdited) $('cwd').value = health.defaultCwd || defaultDirectory;
+    }
+
+    function selectOption(value, label, title) {
+      const option = element('option', label);
+      option.value = value;
+      option.title = title || '';
+      return option;
+    }
+
+    function replaceOptions(select, options) {
+      const previous = select.value;
+      select.replaceChildren(select.options[0], ...options);
+      select.value = options.some(option => option.value === previous) ? previous : '';
+    }
+
+    function renderModels({ models, defaults }) {
+      const model = $('model');
+      const effort = $('effort');
+      const tier = $('service-tier');
+      const priority = tier.querySelector('option[value="priority"]');
+      const defaultModel = models.find(item => item.id === defaults?.model) || models.find(item => item.isDefault);
+      const defaultId = defaults?.model || defaultModel?.id;
+      model.options[0].title = [defaultId, defaultId === defaultModel?.id && defaultModel?.description].filter(Boolean).join(' · ');
+      replaceOptions(model, models.map(item => {
+        const label = item.displayName === item.id ? item.id : `${item.displayName} (${item.id})`;
+        const hint = [
+          item.id === defaultId && '默认模型', item.description,
+          item.defaultReasoningEffort && '默认努力程度: ' + item.defaultReasoningEffort
+        ].filter(Boolean).join(' · ');
+        return selectOption(item.id, label, hint);
+      }));
+
+      function updateModel() {
+        const explicit = models.find(item => item.id === model.value);
+        const current = explicit || defaultModel;
+        model.title = model.selectedOptions[0].title;
+        const defaultEffort = defaults?.reasoningEffort || current?.defaultReasoningEffort;
+        effort.title = defaultEffort ? '默认努力程度: ' + defaultEffort : '';
+        replaceOptions(effort, (current?.supportedReasoningEfforts || []).map(entry =>
+          selectOption(entry.effort, '努力程度: ' + entry.effort, entry.description)));
+
+        priority.disabled = explicit?.supportsFast === false;
+        if (priority.disabled && tier.value === 'priority') tier.value = '';
+        priority.title = priority.disabled ? '所选模型不支持 Fast 模式' : '';
+        tier.title = priority.title || (defaults?.serviceTier ? '默认服务层级: ' + defaults.serviceTier : '');
+      }
+      model.onchange = updateModel;
+      updateModel();
+    }
+
+    let modelsRequest;
+    async function loadModels(refresh = false) {
+      const request = modelsRequest = api(refresh ? '/models?refresh=1' : '/models');
+      try {
+        const data = await request;
+        if (request !== modelsRequest) return;
+        if (!data.ok) throw new Error(data.error);
+        renderModels(data);
+      } catch (error) {
+        if (request === modelsRequest) $('model').title = '无法加载模型列表: ' + error.message;
+      }
+    }
+
+    function quotaState(percent) {
+      return percent >= 40 ? 'completed' : percent >= 15 ? 'queued' : 'failed';
+    }
+
+    function quotaBar(percent) {
+      const bar = element('span', null, 'quota-bar');
+      bar.setAttribute('aria-hidden', 'true');
+      const fill = element('span');
+      fill.style.width = percent + '%';
+      bar.replaceChildren(fill);
+      return bar;
+    }
+
+    function resetTime(iso) {
+      const reset = new Date(iso);
+      if (!iso || !Number.isFinite(reset.getTime())) return '重置时间未知';
+      const minutes = Math.ceil((reset - Date.now()) / 60000);
+      const days = Math.floor(minutes / 1440);
+      const hours = Math.floor(minutes / 60) % 24;
+      const parts = [];
+      if (days > 0) parts.push(days + '天');
+      if (hours > 0) parts.push(hours + '小时');
+      if (!days && minutes % 60 > 0) parts.push(minutes % 60 + '分钟');
+      const local = reset.toLocaleString('zh-CN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+      return local + ' · ' + (minutes > 0 ? parts.join('') + '后重置' : '重置时间已到');
+    }
+
+    function renderQuotaWindow(win) {
+      const row = element('div', null, 'row wrap');
+      const label = win.limitId === 'codex' ? win.label : win.limitId + ' · ' + win.label;
+      const remaining = win.remainingPercent;
+      const bar = quotaBar(remaining);
+      bar.dataset.state = quotaState(remaining);
+      row.replaceChildren(element('strong', label), pill('剩余 ' + remaining + '%', bar.dataset.state),
+        element('span', '已用 ' + win.usedPercent + '%', 'small'));
+      const block = element('div', null, 'quota-window');
+      block.replaceChildren(row, bar, element('p', resetTime(win.resetsAt), 'small'));
+      return block;
+    }
+
+    function renderQuota(data) {
+      const button = $('quota');
+      const details = $('quota-details');
+      delete button.dataset.state;
+      if (!data.ok) {
+        button.textContent = '额度不可用';
+        button.title = data.error || '额度不可用';
+        details.replaceChildren(element('p', button.title, 'error'));
+        return;
+      }
+      const { windows, credits, resetCredits, planType } = data;
+      const blocked = data.spendControlReached || !data.ordinaryUsageAllowed;
+      const lowest = windows.length ? Math.min(...windows.map(win => win.remainingPercent)) : null;
+      if (blocked) button.dataset.state = 'failed';
+      else if (lowest != null) button.dataset.state = quotaState(lowest);
+      else if (credits?.unlimited) button.dataset.state = 'completed';
+
+      const summary = [];
+      if (planType) summary.push(planType[0].toUpperCase() + planType.slice(1));
+      if (credits?.unlimited) summary.push('Unlimited');
+      else for (const win of windows) {
+        summary.push(win.label + (windows.length === 1 ? ' 剩余 ' : ' ') + win.remainingPercent + '%');
+      }
+      if (credits?.hasCredits && Number(credits.balance) > 0) summary.push('$' + credits.balance);
+      button.title = summary.join(' · ') || '账户额度';
+      button.replaceChildren(element('span', button.title, 'truncate'));
+      if (lowest != null) button.append(quotaBar(lowest));
+
+      const account = element('div', null, 'row wrap');
+      account.replaceChildren(pill((planType || 'Codex').toUpperCase()),
+        element('span', [data.email, data.workspaceName, data.accountType].filter(Boolean).join(' · '), 'small'));
+      const items = [account];
+      if (blocked) items.push(pill(data.spendControlReached ? '已达支出上限' : '常规用量受限', 'failed', data.rateLimitReachedType));
+      items.push(...windows.map(renderQuotaWindow));
+      if (credits?.unlimited || credits?.hasCredits || Number(credits?.balance)) {
+        const balance = credits.unlimited ? 'Unlimited' : credits.balance == null ? '可用' : '$' + credits.balance;
+        items.push(element('p', '余额：' + balance));
+      }
+      if (resetCredits?.availableCount > 0) items.push(element('p', '可用重置券：' + resetCredits.availableCount));
+      details.replaceChildren(...items);
+    }
+
+    let quotaRequest = null;
+    async function loadQuota(refresh = false) {
+      if (quotaRequest && !refresh) return;
+      const request = quotaRequest = api(refresh ? '/account/quota?refresh=1' : '/account/quota');
+      $('quota-refresh').disabled = true;
+      try {
+        const data = await request;
+        if (quotaRequest === request) renderQuota(data);
+      } catch (error) {
+        if (quotaRequest === request) renderQuota({ ok: false, error: error.message });
+      } finally {
+        if (quotaRequest === request) {
+          quotaRequest = null;
+          $('quota-refresh').disabled = false;
+        }
+      }
+    }
+
+    function setQuotaOpen(open) {
+      $('quota-panel').hidden = !open;
+      $('quota').setAttribute('aria-expanded', open);
+    }
+    $('quota').onclick = () => setQuotaOpen($('quota-panel').hidden);
+    $('quota-refresh').onclick = () => loadQuota(true);
+    document.addEventListener('click', event => {
+      if (!$('quota-panel').hidden && !$('quota-panel').contains(event.target) && !$('quota').contains(event.target)) {
+        setQuotaOpen(false);
+      }
+    });
+
+    function timestamp(iso) {
+      if (!iso) return '';
+      const date = new Date(iso);
+      return date.toDateString() === new Date().toDateString()
+        ? date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+        : date.toLocaleDateString([], { month: 'short', day: 'numeric' });
+    }
+
+    const tabs = [...$('tabs').querySelectorAll('[role="tab"]')];
+    function activateTab(tab) {
+      for (const button of tabs) {
+        const active = button === tab;
+        button.setAttribute('aria-selected', active);
+        button.tabIndex = active ? 0 : -1;
+        $(button.getAttribute('aria-controls')).hidden = !active;
+      }
+    }
+    for (const tab of tabs) tab.onclick = () => activateTab(tab);
+    $('tabs').onkeydown = event => {
+      const index = tabs.indexOf(event.target);
+      const next = {
+        ArrowLeft: (index + tabs.length - 1) % tabs.length,
+        ArrowRight: (index + 1) % tabs.length,
+        Home: 0, End: tabs.length - 1
+      }[event.key];
+      if (next == null) return;
+      event.preventDefault();
+      activateTab(tabs[next]);
+      tabs[next].focus();
+    };
+
+    function formatSessionTitle(item) {
+      if (item.name?.trim()) return item.name.trim();
+      const preview = (item.preview || item.summary || '').replace(/\s+/g, ' ').trim();
+      const read = /^Read\s+\/[^\s]+\/([^\s/]+)\s+and\s+(.*)$/i.exec(preview);
+      if (read) return read[1] + ' — ' + read[2];
+      return preview.replace(/^Edit\s+(?:ONLY\s+)?`?\/[^\s`]+\/([^\s/`]+)`?/i, 'Edit $1')
+        .replace(/^[`\s]+/, '') || 'Untitled session';
+    }
+
+    function folderLabel(cwd) {
+      if (!cwd) return '';
+      const clean = cwd.replace(/\/+$/, '');
+      if (/^(\/home\/[^/]+|\/Users\/[^/]+)$/.test(clean)) return '~';
+      return cwd.split(/[\\/]/).filter(Boolean).at(-1) || cwd;
+    }
+
+    function sessionSource(item) {
+      return item.lastJobId ? 'bridge' : item.source || 'codex';
+    }
+
+    function sessionTooltip(item) {
+      return [formatSessionTitle(item), item.cwd, item.threadId].filter(Boolean).join('\n');
+    }
+
+    function highlightSelection() {
+      for (const entry of $('sessions').querySelectorAll('button')) {
+        entry.setAttribute('aria-current', entry.dataset.id === thread?.threadId);
+      }
+      for (const entry of $('jobs').querySelectorAll('button')) {
+        entry.setAttribute('aria-current', entry.dataset.id === selected?.job?.jobId);
+      }
+    }
+
+    function renderList(name, items) {
+      const sessions = name === 'sessions';
+      const list = $(name);
+      const key = JSON.stringify(sessions ? items : items.map(i => [i.jobId, i.updatedAt, i.status]));
+      if (list.dataset.key === key) return;
+      list.dataset.key = key;
+      const entries = items.map(item => {
+        const id = sessions ? item.threadId : item.jobId;
+        const entry = element('button', null, 'entry');
+        entry.dataset.id = id;
+        const row = element('span', null, 'row');
+        if (sessions) {
+          entry.title = sessionTooltip(item);
+          entry.append(element('span', formatSessionTitle(item), 'session-title'));
+          if (item.cwd) row.append(element('span', folderLabel(item.cwd), 'pill project truncate'));
+          row.append(element('span', sessionSource(item), 'pill source truncate'));
+        } else {
+          entry.title = [id, item.cwd].filter(Boolean).join('\n');
+          row.append(pill(item.status, item.status), element('span', item.kind));
+        }
+        const date = item.updatedAt || item.createdAt;
+        const time = element('time', timestamp(date));
+        if (date) time.title = date;
+        row.append(time);
+        entry.append(row);
+        if (!sessions) {
+          const details = [folderLabel(item.cwd), item.backend].filter(Boolean);
+          entry.append(element('span', details.join('  ·  '), 'small truncate'));
+        }
+        entry.onclick = () => sessions ? selectSession(item) : selectJob(item);
+        return entry;
+      });
+      list.replaceChildren(...entries);
+      if (!entries.length) {
+        const filtered = sessions && (sessionList.search || sessionList.cwd);
+        list.append(element('p', filtered ? 'No matching sessions' : 'No ' + name + ' yet'));
+      }
+      highlightSelection();
+    }
+
+    const projects = new Set();
+    function addProjects(items) {
+      for (const { cwd } of items) {
+        if (!cwd || projects.has(cwd)) continue;
+        projects.add(cwd);
+        const option = element('option', folderLabel(cwd));
+        option.value = option.title = cwd;
+        $('project-filter').append(option);
+      }
+    }
+
+    let sessionList = { search: '', cwd: '', items: [] };
+    let searchTimer;
+
+    async function loadSessions(more = false) {
+      const list = sessionList;
+      if (searchTimer || list.pending || (more && !list.nextCursor)) return;
+      const params = new URLSearchParams({ limit: 50 });
+      if (list.cwd) params.set('cwd', list.cwd);
+      if (list.search) params.set('search', list.search);
+      if (more) params.set('cursor', list.nextCursor);
+      list.pending = true;
+      $('load-more').disabled = true;
+      try {
+        const { data, headers } = await request('/sessions?' + params);
+        if (list !== sessionList || (list.renamed && !more)) return;
+        addProjects(data);
+        // Refresh the head of a paged list without losing its tail or its continuation cursor.
+        if (more || !list.expanded) list.nextCursor = headers.get('x-next-cursor');
+        if (more) list.expanded = true;
+        const items = more ? list.items.concat(data) : list.expanded ? data.concat(list.items) : data;
+        const seen = new Set();
+        list.items = items.filter(item => {
+          if (seen.has(item.threadId)) return false;
+          seen.add(item.threadId);
+          return true;
+        });
+        renderList('sessions', list.items);
+        $('load-more').hidden = !list.nextCursor;
+      } catch (error) {
+        if (list === sessionList) showError('Sessions — ' + error.message);
+      } finally {
+        list.pending = false;
+        if (list === sessionList) {
+          $('load-more').disabled = false;
+          if (list.renamed) {
+            list.renamed = false;
+            loadSessions();
+          }
+        }
+      }
+    }
+
+    function filterSessions(debounce) {
+      clearTimeout(searchTimer);
+      searchTimer = null;
+      sessionList = { search: $('session-search').value.trim(), cwd: $('project-filter').value, items: [] };
+      $('project-filter').title = sessionList.cwd || 'All projects';
+      $('load-more').hidden = true;
+      $('sessions').replaceChildren(element('p', 'Searching…'));
+      delete $('sessions').dataset.key;
+      if (!debounce) return loadSessions();
+      searchTimer = setTimeout(() => {
+        searchTimer = null;
+        loadSessions();
+      }, 250);
+    }
+    $('session-search').oninput = () => filterSessions(true);
+    $('project-filter').onchange = () => filterSessions(false);
+    $('load-more').onclick = () => loadSessions(true);
+
+    function renderThread() {
+      $('thread').hidden = !thread;
+      if (!thread) return;
+      const title = formatSessionTitle(thread);
+      $('thread-id').textContent = title;
+      $('thread-id').title = sessionTooltip(thread);
+      const heading = $('history-title');
+      if (heading) heading.textContent = heading.title = title;
+    }
+
+    function setThread(id) {
+      setRename(false);
+      thread = id ? selected.session || sessionList.items.find(item => item.threadId === id) : null;
+      if (id && !thread) {
+        // A job can belong to a thread outside the current project or search results.
+        const pending = thread = { threadId: id, cwd: selected.job.cwd };
+        api('/sessions/' + encodeURIComponent(id) + '?includeTurns=false').then(info => {
+          if (thread !== pending) return;
+          thread = info;
+          renderThread();
+        }).catch(() => {}); // Metadata may not be available yet for a new job.
+      }
+      renderThread();
+      highlightSelection();
+    }
+
+    function setRename(open) {
+      $('rename-form').hidden = !open;
+      $('rename').setAttribute('aria-expanded', open);
+      if (open) {
+        $('session-name').value = formatSessionTitle(thread);
+        $('session-name').select();
+      }
+    }
+    $('rename').onclick = () => setRename($('rename-form').hidden);
+    $('cancel-rename').onclick = () => {
+      setRename(false);
+      $('rename').focus();
+    };
+    $('rename-form').onkeydown = event => {
+      if (event.key === 'Escape') $('cancel-rename').click();
+    };
+    $('rename-form').onsubmit = async event => {
+      event.preventDefault();
+      const name = $('session-name').value.trim();
+      if (!thread || $('save-name').disabled) return;
+      if (!name) return $('session-name').focus();
+      const id = thread.threadId;
+      showError(null);
+      $('save-name').disabled = true;
+      try {
+        const renamed = await api('/sessions/' + encodeURIComponent(id) + '/name', { name });
+        if (thread?.threadId === id) {
+          thread = { ...thread, ...renamed };
+          renderThread();
+          setRename(false);
+        }
+        const item = sessionList.items.find(item => item.threadId === id);
+        if (item) {
+          Object.assign(item, renamed);
+          renderList('sessions', sessionList.items);
+        }
+        // A poll started before the rename may still contain the old name.
+        if (sessionList.pending) sessionList.renamed = true;
+        else loadSessions();
+      } catch (error) {
+        if (thread?.threadId === id) showError(error);
+      } finally {
+        $('save-name').disabled = false;
+      }
+    };
+
+    function tokens(usage) {
+      const totals = usage.total || usage;
+      const total = totals.totalTokens ?? totals.total_tokens;
+      if (total != null) return total.toLocaleString() + ' tokens';
+      const parts = [];
+      const input = totals.input_tokens ?? totals.inputTokens;
+      const output = totals.output_tokens ?? totals.outputTokens;
+      if (input != null) parts.push(input.toLocaleString() + ' in');
+      if (output != null) parts.push(output.toLocaleString() + ' out');
+      return parts.length ? parts.join(' / ') : describe(usage);
+    }
+
+    // Share transitions between the selected job's event stream and sidebar polling.
+    const runningJobs = new Set();
+    function trackQuotaUsage(jobs) {
+      let finished = false;
+      for (const { jobId, status } of jobs) {
+        if (status === 'running') runningJobs.add(jobId);
+        if (terminal(status) && runningJobs.delete(jobId)) finished = true;
+      }
+      if (finished) loadQuota(true);
+    }
+
+    function updateJob(view, changes) {
+      if (view !== selected || view.final) return;
+      const job = view.job;
+      if (terminal(job.status) && !terminal(changes.status)) return;
+      Object.assign(job, changes);
+      trackQuotaUsage([job]);
+      if (job.threadId && !view.threadCleared && job.threadId !== thread?.threadId) setThread(job.threadId);
+      const meta = [element('span', job.jobId, 'small mono')];
+      if (job.status) meta.push(pill(job.status, job.status));
+      if (job.backend) meta.push(pill(job.backend));
+      if (job.model) meta.push(pill(job.model, null, 'Model'));
+      if (job.reasoningEffort || job.effort) meta.push(pill('Effort ' + (job.reasoningEffort || job.effort)));
+      if (job.serviceTier) meta.push(modePill('Fast', fastModeValue(job.serviceTier), job.serviceTier));
+      if (job.tokenUsage) meta.push(pill(tokens(job.tokenUsage), null, describe(job.tokenUsage)));
+      $('meta').replaceChildren(...meta);
+      const error = job.error || (job.status === 'failed' ? 'Job failed' : '');
+      $('job-error').hidden = !error;
+      $('job-error').textContent = error.message || describe(error);
+      $('steer-form').hidden = !['queued', 'running'].includes(job.status);
+    }
+
+    async function fetchResult(view) {
+      if (view.final || view.loadingResult) return;
+      const wasTerminal = terminal(view.job.status);
+      view.loadingResult = true;
+      try {
+        const result = await api(view.path + '/result');
+        if (view !== selected || view.final) return;
+        updateJob(view, result);
+        if (terminal(result.status)) {
+          view.final = true;
+          view.source?.close();
+          $('output').classList.remove('live');
+          $('output').replaceChildren(renderMarkdown(result.output ?? ''));
+          $('output').dataset.placeholder = 'No output';
+          $('reader').scrollTop = 0;
+        }
+      } catch (error) {
+        if (view === selected) showError(error);
+      } finally {
+        view.loadingResult = false;
+        // A terminal event may arrive while the initial result is in flight.
+        if (view === selected && !wasTerminal && terminal(view.job.status) && !view.final) fetchResult(view);
+      }
+    }
+
+    function streamEvents(view) {
+      const source = view.source = new EventSource(view.path + '/events');
+      // The daemon publishes each sequence twice. The bridge-event copy covers all event types.
+      source.addEventListener('bridge-event', message => {
+        if (selected !== view || view.final) return;
+        const event = JSON.parse(message.data);
+        if (event.seq <= view.lastSeq) return;
+        view.lastSeq = event.seq;
+        const { type, data } = event;
+        if (type === 'item/started' && data.item?.type === 'agentMessage') {
+          view.currentPhase = data.item.phase;
+          if (view.currentPhase === 'final_answer') {
+            $('output').replaceChildren();
+            view.sawFinal = true;
+          } else if (view.currentPhase === 'commentary' && !view.sawFinal) {
+            $('output').replaceChildren();
+          }
+          return;
+        }
+        if (type === 'item/agentMessage/delta') {
+          if (view.currentPhase === 'commentary') return;
+          const delta = typeof data.delta === 'string' ? data.delta : data.delta?.text;
+          if (!delta) return;
+          const reader = $('reader');
+          const atBottom = reader.scrollHeight - reader.scrollTop - reader.clientHeight < 40;
+          $('output').append(delta);
+          if (atBottom) reader.scrollTop = reader.scrollHeight;
+          return;
+        }
+        if (type === 'job/started') updateJob(view, { ...data, status: 'running' });
+        if (type.startsWith('job/') && terminal(type.slice(4))) {
+          source.close();
+          updateJob(view, { status: type.slice(4) });
+          if (!view.final) fetchResult(view);
+          refresh();
+        }
+      });
+      source.onerror = () => {
+        if (view !== selected || terminal(view.job.status)) source.close();
+        if (view === selected && !view.final) fetchResult(view);
+      };
+    }
+
+    function openView(view, item) {
+      selected?.source?.close();
+      selected = view;
+      showSidebar(false);
+      showError(null);
+      $('job').hidden = !view?.job;
+      $('welcome').hidden = Boolean(view);
+      $('history').hidden = !view?.session;
+      $('history').replaceChildren();
+      $('resume-hint').hidden = true;
+      $('steer-form').hidden = true;
+      $('steer').value = '';
+      $('output').replaceChildren();
+      $('output').classList.add('live');
+      $('output').dataset.placeholder = 'Codex is working…';
+      $('reader').scrollTop = 0;
+      if (item.cwd) {
+        $('cwd').value = item.cwd;
+        cwdEdited = true;
+      }
+      setThread(item.threadId);
+    }
+
+    function selectJob(job = {}) {
+      const view = job.jobId ? {
+        job: { ...job }, path: '/jobs/' + encodeURIComponent(job.jobId),
+        lastSeq: 0, currentPhase: null, sawFinal: false
+      } : null;
+      openView(view, job);
+      if (!view) return $('prompt').focus();
+      updateJob(view, job);
+      if (!terminal(job.status)) streamEvents(view);
+      api(view.path).then(status => updateJob(view, status)).catch(error => {
+        if (selected === view) showError(error);
+      });
+      fetchResult(view);
+    }
+
+    function historyItem(item) {
+      const user = item.type === 'userMessage';
+      const label = user ? 'User' : item.type === 'exitedReviewMode' ? 'Codex review' : 'Codex';
+      const block = element('article', null, user ? 'message user' : 'message');
+      const body = element('div', null, 'md-body');
+      if (user) body.textContent = item.text;
+      else body.append(renderMarkdown(item.text ?? ''));
+      block.append(element('strong', label), body);
+      return block;
+    }
+
+    function renderHistory(session) {
+      const meta = element('div', null, 'session-meta row wrap');
+      const badge = element('span', null, 'pill truncate');
+      badge.id = 'history-title';
+      meta.append(badge, pill(sessionSource(session)));
+      if (session.updatedAt) meta.append(pill('Updated ' + timestamp(session.updatedAt), null, session.updatedAt));
+      const info = session.modelInfo || {};
+      const model = info.model || session.model;
+      const reasoningEffort = info.reasoningEffort || session.reasoningEffort;
+      const serviceTier = info.serviceTier || session.serviceTier;
+      const fastMode = fastModeValue(info.fastMode ?? session.fastMode ?? serviceTier);
+      const daybreakEnabled = info.daybreakEnabled ?? session.daybreakEnabled;
+      const bar = element('div', null, 'row wrap');
+      bar.id = 'session-model-info';
+      bar.replaceChildren(
+        pill('模型: ' + (model || '未知'), null, sourceLabel(info.modelSource)),
+        pill('努力程度: ' + (reasoningEffort || '默认'), null, sourceLabel(info.effortSource)),
+        modePill('Fast', fastMode, [serviceTier, sourceLabel(info.serviceTierSource)].filter(Boolean).join(' · ')),
+        modePill('Daybreak', daybreakEnabled, sourceLabel(info.daybreakSource))
+      );
+      meta.append(bar);
+      const content = document.createDocumentFragment();
+      content.append(meta);
+      for (const turn of session.turns || []) {
+        const items = turn.items || [];
+        const hasAnswer = items.some(item => item.type === 'exitedReviewMode' ||
+          (item.type === 'agentMessage' && item.phase === 'final_answer'));
+        const fallback = hasAnswer ? null : items.findLast(item => item.type === 'agentMessage');
+        for (const item of items) {
+          if (item.type === 'userMessage' || item.type === 'exitedReviewMode' ||
+              (item.type === 'agentMessage' && (item.phase === 'final_answer' || item === fallback))) {
+            content.append(historyItem(item));
+          }
+        }
+        if (turn.error) content.append(element('div', turn.error.message || describe(turn.error), 'error'));
+        else if (turn.status && turn.status !== 'completed') content.append(element('span', turn.status, 'small'));
+      }
+      if (content.childElementCount === 1) content.append(element('p', 'No messages yet', 'small'));
+      $('history').replaceChildren(content);
+      renderThread();
+      $('resume-hint').textContent = 'Resuming ' + sessionSource(session) + ' session — send a message below to continue';
+      $('resume-hint').hidden = false;
+      $('reader').scrollTop = $('reader').scrollHeight;
+    }
+
+    async function selectSession(item) {
+      const view = { session: item };
+      openView(view, item);
+      const initialCwd = $('cwd').value;
+      $('history').append(element('p', 'Loading conversation…', 'small'));
+      try {
+        const session = await api('/sessions/' + encodeURIComponent(item.threadId));
+        if (selected !== view) return;
+        if (thread === item) thread = session;
+        if (session.cwd && $('cwd').value === initialCwd) {
+          $('cwd').value = session.cwd;
+          cwdEdited = true;
+        }
+        renderHistory(session);
+      } catch (error) {
+        if (selected !== view) return;
+        $('history').replaceChildren(element('p', 'Could not load conversation', 'small'));
+        showError(error);
+      }
+    }
+
+    // Poll independently so a slow Codex health check cannot stall the sidebar.
+    const pending = new Set();
+    async function poll(path, render) {
+      if (pending.has(path)) return;
+      pending.add(path);
+      try {
+        render(await api(path));
+      } catch (error) {
+        if (path === '/health') renderHealth({});
+        showError(path + ' — ' + error.message);
+      } finally {
+        pending.delete(path);
+      }
+    }
+
+    function refresh() {
+      return Promise.all([
+        poll('/health', renderHealth),
+        loadSessions(),
+        poll('/jobs?limit=50', jobs => {
+          trackQuotaUsage(jobs);
+          const count = jobs.filter(job => job.status === 'queued' || job.status === 'running').length;
+          $('jobs-count').hidden = !count;
+          $('jobs-count').textContent = count || '';
+          renderList('jobs', jobs);
+          if (!selected?.job || selected.final) return;
+          const job = jobs.find(item => item.jobId === selected.job.jobId);
+          if (job) updateJob(selected, job);
+          if (terminal(selected.job.status)) fetchResult(selected);
+        })
+      ]);
+    }
+
+    function showSidebar(open) {
+      document.body.classList.toggle('browsing', open);
+      $('menu').setAttribute('aria-expanded', open);
+    }
+
+    async function submit(event) {
+      event.preventDefault();
+      if ($('send').disabled) return;
+      const prompt = $('prompt').value;
+      if (!prompt.trim()) return $('prompt').focus();
+      const model = $('model').value;
+      const effort = $('effort').value;
+      const serviceTier = $('service-tier').value;
+      const input = {
+        prompt,
+        mode: $('mode').value,
+        cwd: $('cwd').value.trim() || defaultDirectory,
+        backend: $('backend').value,
+        ...(thread ? { threadId: thread.threadId } : {}),
+        ...(model ? { model } : {}),
+        ...(effort ? { effort } : {}),
+        ...(serviceTier ? { serviceTier } : {}),
+        wait: false
+      };
+      showError(null);
+      $('send').disabled = true;
+      const previous = selected;
+      try {
+        const job = await api('/jobs', input);
+        if ($('prompt').value === prompt) $('prompt').value = '';
+        if (selected === previous) selectJob(job);
+      } catch (error) {
+        showError(error);
+      } finally {
+        $('send').disabled = false;
+        refresh();
+      }
+    }
+
+    async function control(action) {
+      const view = selected;
+      if (!view?.job || terminal(view.job.status)) return;
+      const steer = action === 'steer';
+      const button = $(steer ? 'send-steer' : 'cancel');
+      const instruction = $('steer').value;
+      if (steer && !instruction.trim()) return $('steer').focus();
+      showError(null);
+      button.disabled = true;
+      try {
+        const job = await api(view.path + '/' + action, steer ? { instruction } : {});
+        if (selected !== view) return;
+        if (steer && $('steer').value === instruction) $('steer').value = '';
+        updateJob(view, job);
+        if (terminal(job.status) && !view.final) fetchResult(view);
+      } catch (error) {
+        if (selected === view) showError(error);
+      } finally {
+        button.disabled = false;
+      }
+    }
+
+    $('cwd').oninput = () => { cwdEdited = true; };
+    $('notice').lastElementChild.onclick = () => showError(null);
+    $('menu').onclick = () => showSidebar(!document.body.classList.contains('browsing'));
+    $('shade').onclick = () => showSidebar(false);
+    document.addEventListener('keydown', event => {
+      if (event.key !== 'Escape') return;
+      if (!$('quota-panel').hidden) {
+        setQuotaOpen(false);
+        $('quota').focus();
+      } else showSidebar(false);
+    });
+    $('refresh').onclick = async () => {
+      showError(null);
+      $('refresh').disabled = true;
+      loadQuota(true);
+      loadModels(true);
+      if (selected?.job) fetchResult(selected);
+      await refresh();
+      $('refresh').disabled = false;
+    };
+    $('new').onclick = () => selectJob();
+    $('clear-thread').onclick = () => {
+      if (selected?.session) return selectJob();
+      if (selected) selected.threadCleared = true;
+      setThread('');
+      $('prompt').focus();
+    };
+    $('composer').onsubmit = submit;
+    $('prompt').onkeydown = event => {
+      if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !event.isComposing) {
+        event.preventDefault();
+        $('composer').requestSubmit();
+      }
+    };
+    $('steer-form').onsubmit = event => {
+      event.preventDefault();
+      control('steer');
+    };
+    $('cancel').onclick = () => control('cancel');
+    window.addEventListener('pagehide', () => selected?.source?.close());
+    window.addEventListener('pageshow', event => {
+      if (event.persisted && selected?.job && !selected.final) streamEvents(selected);
+    });
+    refresh();
+    setInterval(refresh, 5000);
+    loadModels();
+    loadQuota();
+    setInterval(loadQuota, 60000);
+  </script>
+</body>
+</html>

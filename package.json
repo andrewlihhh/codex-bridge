@@ -1,0 +1,25 @@
+{
+  "name": "codex-bridge",
+  "version": "0.1.0",
+  "description": "Codex CLI Web Workbench, Streamable HTTP & Stdio MCP Server, and Job Middleware",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/andrewlihhh/codex-bridge.git"
+  },
+  "type": "module",
+  "bin": {
+    "codex-bridge-mcp": "./bin/codex-bridge-mcp.mjs",
+    "codex-bridge-daemon": "./bin/codex-bridge-daemon.mjs",
+    "codex-bridge": "./bin/codex-bridge-cli.mjs"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "build:web": "npm --prefix web run build",
+    "dev:web": "npm --prefix web run dev",
+    "mcp": "node bin/codex-bridge-mcp.mjs",
+    "daemon": "node bin/codex-bridge-daemon.mjs",
+    "cli": "node bin/codex-bridge-cli.mjs"
+  },
+  "engines": { "node": ">=22" }
+}
