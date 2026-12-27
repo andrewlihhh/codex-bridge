@@ -9,6 +9,20 @@ const MAX_DEPTH = 3;
 const skipped = new Set(['node_modules', '.git']);
 const secret = /TOKEN|KEY|SECRET|PASSWORD|AUTH/i;
 
+function redactUrl(value) {
+  const query = value.indexOf('?');
+  if (query < 0) return value;
+  const fragment = value.indexOf('#', query);
+  const end = fragment < 0 ? value.length : fragment;
+  const params = value.slice(query + 1, end).split('&').map(param => {
+    const equals = param.indexOf('=');
+    const key = equals < 0 ? param : param.slice(0, equals);
+    const decoded = new URLSearchParams(param).keys().next().value || key;
+    return secret.test(decoded) ? `${key}=***` : param;
+  });
+  return value.slice(0, query + 1) + params.join('&') + value.slice(end);
+}
+
 function forbidden() {
   throw new BridgeError('FORBIDDEN', 'Path is not in Studio allowlist');
 }
@@ -40,7 +54,8 @@ function redact(value, inEnv = false) {
   if (Array.isArray(value)) return value.map(entry => redact(entry, inEnv));
   if (!value || typeof value !== 'object') return value;
   return Object.fromEntries(Object.entries(value).map(([key, entry]) => [
-    key, inEnv && secret.test(key) ? '***' : redact(entry, inEnv || key.toLowerCase() === 'env')
+    key, inEnv && secret.test(key) ? '***' : key.toLowerCase() === 'url' && typeof entry === 'string'
+      ? redactUrl(entry) : redact(entry, inEnv || key.toLowerCase() === 'env')
   ]));
 }
 
@@ -161,6 +176,7 @@ export class StudioManager {
         const { mcpServers } = JSON.parse(fs.readFileSync(file, 'utf8'));
         antigravityServers = Object.entries(mcpServers || {}).map(([name, server]) => ({
           name, disabled: Boolean(server?.disabled), command: server?.command,
+          ...(typeof server?.url === 'string' && { url: redactUrl(server.url) }),
           env: redact(server?.env || {}, true)
         }));
       }

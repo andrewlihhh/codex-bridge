@@ -18,8 +18,9 @@ function ServerList({ title, servers }: { title: string; servers: McpServer[] })
       return <details key={server.name}>
         <summary><span>{server.name}</span><span className="wt-badge">{String(state)}</span></summary>
         {server.command && <code>{String(server.command)}</code>}
+        {typeof server.url === 'string' && <code>{server.url}</code>}
         {env.map(([key, value]) => <code key={key}>{key}={String(value)}</code>)}
-        {!server.command && !env.length && <span className="muted">{count} 个工具</span>}
+        {!server.command && server.url === undefined && !env.length && <span className="muted">{count} 个工具</span>}
       </details>
     })}
   </section>

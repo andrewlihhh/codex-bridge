@@ -320,6 +320,7 @@ export interface StudioFile {
 export interface McpServer {
   name: string
   command?: string
+  url?: string
   disabled?: boolean
   authStatus?: string
   status?: string

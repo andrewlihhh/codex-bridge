@@ -77,16 +77,26 @@ test('Studio rejects symlink escapes, redirected roots, missing parents and sens
   assert.equal(fs.existsSync(path.join(root, 'other/new')), false);
 });
 
-test('MCP monitor redacts sensitive env keys for both sources and tolerates unavailable servers', async t => {
+test('MCP monitor exposes HTTP URLs, redacts secret query and env keys, and tolerates unavailable servers', async t => {
   const env = { MY_TOKEN: 'hidden', Key: 'hidden', client_secret: 'hidden', PASSWORD: 'hidden', AuthId: 'hidden', PATH: '/bin' };
-  const backend = { listMcpServers: async () => [{ name: 'a', env }] };
+  const backend = { listMcpServers: async () => [{ name: 'a', env, url: 'https://example.test/mcp?auth=hidden&mode=read' }] };
   const { studio, put } = fixture(t, backend);
-  put('.gemini/config/mcp_config.json', JSON.stringify({ mcpServers: { b: { command: 'test', env } } }));
+  put('.gemini/config/mcp_config.json', JSON.stringify({ mcpServers: {
+    clean: { url: 'http://127.0.0.1:7391/mcp', env },
+    secret: { url: 'https://example.test/mcp?token=hidden&api%5Fkey=hidden&SECRET=hidden&password=hidden&AuthId=hidden&mode=read#section', env },
+  } }));
   const result = await studio.listMcpServers();
   assert.doesNotMatch(JSON.stringify(result), /hidden/);
-  for (const server of [result.codexServers[0], result.antigravityServers[0]]) {
+  assert.equal(result.codexServers[0].url, 'https://example.test/mcp?auth=***&mode=read');
+  assert.equal(result.antigravityServers[0].url, 'http://127.0.0.1:7391/mcp');
+  assert.equal(result.antigravityServers[1].url,
+    'https://example.test/mcp?token=***&api%5Fkey=***&SECRET=***&password=***&AuthId=***&mode=read#section');
+  for (const server of [result.codexServers[0], ...result.antigravityServers]) {
     assert.equal(server.env.PATH, '/bin');
     assert.equal(server.env.MY_TOKEN, '***');
+    assert.equal(server.env.Key, '***');
+    assert.equal(server.env.client_secret, '***');
+    assert.equal(server.env.PASSWORD, '***');
     assert.equal(server.env.AuthId, '***');
   }
   assert.equal(env.MY_TOKEN, 'hidden');

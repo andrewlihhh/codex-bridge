@@ -133,7 +133,7 @@ function BackendStatus() {
   </div>
 }
 
-export function Sidebar() {
+export function Sidebar({ onOpenPalette }: { onOpenPalette: () => void }) {
   const open = useBridge(s => s.drawerOpen)
   const tab = useBridge(s => s.navTab)
   const count = useBridge(s => s.activeJobCount)
@@ -149,6 +149,8 @@ export function Sidebar() {
           <button className="icon-button menu ml-auto" title="收起侧栏" onClick={close}><X size={17} /></button>
         </div>
         <button className="new-chat" onClick={() => newChat()}><Plus size={16} />新建对话</button>
+        <button className="palette-trigger" title="快速切换 (Ctrl / ⌘ + K)" aria-keyshortcuts="Control+K Meta+K"
+          onClick={onOpenPalette}><Search size={14} /><span>快速切换</span><kbd>⌘K</kbd></button>
         <nav className="tabs nav-tabs" aria-label="工作台">
           <button aria-pressed={tab === 'threads'} onClick={() => useBridge.setState({ navTab: 'threads' })}>
             <MessagesSquare size={14} />会话

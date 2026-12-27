@@ -22,11 +22,12 @@ npm run daemon
 
 - **界面** 纯黑白大圆角 Codex App 风格，使用官方 Codex 图标，支持深浅双主题自适应和自定义圆角悬浮菜单。
 - **实时会话** 按项目搜索、重命名和续聊；运行、思考途中保留完整历史会话，并实时显示中间过程卡片，区分思考中、执行命令或修改文件、处理中、输出最终回复和已结束。可查看额度、本地文件，随时补充指令或取消任务。
+- **会话效率** 使用 Ctrl/⌘+K 快速切换会话、项目目录和常用操作；可复制完整 Markdown 回答，或将当前会话按时间顺序导出为 Markdown。浏览器标题显示运行、待审批及后台完成状态；可选开启系统通知与提示音，设置保存在本地浏览器。
 - **模型参数** 顶部与底部实时展示实际生效的模型、努力程度、Fast 和 Daybreak。参数覆盖按会话隔离；修改后，对话内会提示生效时机与确认状态。
 - **权限与审批** 新会话默认全权限（`danger-full-access`），可随时在界面切换为 `workspace-write` 或 `read-only`。审批默认「自动放行」(`never`)；Web 端可选「执行前审批」(`on-request`)，通过审批卡片批准一次、本会话允许、拒绝或中止。MCP 的 `codex_run` 和自动化使用 `never`。
 - **并行会话** 使用 `git worktree` 隔离目录与分支，可选共享依赖和运行 `.codex/setup.sh`；仅对可信项目启用脚本。
 - **自动化与收件箱** 支持按分钟调度、暂停和立即运行。守护进程每 30 秒检查到期任务，结果用内置 `node:sqlite` 存入数据目录的 `automations.sqlite`。收件箱可采纳、忽略、删除或继续对话。
-- **Studio 与 MCP** Studio 白名单编辑器可编辑 `~/.codex/config.toml`、全局及项目 `AGENTS.md` 和指定技能目录的 `SKILL.md`；项目须在用户主目录内，文件上限 512 KiB，支持 Ctrl/⌘+S 原子保存。MCP 监控面板只读显示 Antigravity 和 Codex 服务，敏感环境变量值显示为 `***`。Stdio 和 Streamable HTTP 共提供 8 个 MCP 工具；同一守护进程的 [HTTP MCP](http://127.0.0.1:7391/mcp) 任务也会显示。
+- **Studio 与 MCP** Studio 白名单编辑器可编辑 `~/.codex/config.toml`、全局及项目 `AGENTS.md` 和指定技能目录的 `SKILL.md`；项目须在用户主目录内，文件上限 512 KiB，支持 Ctrl/⌘+S 原子保存。MCP 监控面板只读显示 Antigravity 和 Codex 服务及 HTTP 地址，敏感环境变量与 URL 查询参数值显示为 `***`。Stdio 和 Streamable HTTP 共提供 8 个 MCP 工具；同一守护进程的 [HTTP MCP](http://127.0.0.1:7391/mcp) 任务也会显示。
 
 ## 可选本地令牌
 
@@ -106,6 +107,8 @@ curl -s http://127.0.0.1:7391/jobs/JOB_ID/result
 作业保存在 `~/.codex/codex-bridge`，可以用 `CODEX_BRIDGE_DATA_DIR` 覆盖。写入型任务按工作目录串行；只读任务可并发。进程异常退出后，未完成作业会在下次启动时标记失败。
 
 ## 开发
+
+GitHub Actions 在 `main` 的推送和拉取请求上运行脚本语法检查、Node 测试及 Web 构建。
 
 ```bash
 npm test

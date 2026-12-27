@@ -1,4 +1,4 @@
-import type { SessionSummary } from '../types'
+import type { Job, SessionSummary, Turn, TurnItem } from '../types'
 
 export function formatSessionTitle(item: Partial<SessionSummary>) {
   if (item.name?.trim()) return item.name.trim()
@@ -27,6 +27,89 @@ export function formatRelativeTime(iso?: string) {
     return date.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })
   }
   return `${date.getMonth() + 1}/${date.getDate()}`
+}
+
+export interface ConversationExport {
+  title: string
+  cwd: string
+  model: string
+  effort: string
+  fast: boolean | null
+  turns?: Turn[]
+  job?: Job | null
+  prompt?: string
+  answer?: string
+  exportedAt?: Date
+}
+
+type ConversationSection = { role: '用户' | 'Codex'; text: string }
+
+function itemText(item: TurnItem) {
+  if (item.text) return item.text
+  return (item.content || []).filter(part => typeof part === 'string' || part.type === 'text')
+    .map(part => typeof part === 'string' ? part : part.text || '').join('\n')
+}
+
+function finalItems(turn: Turn) {
+  const final = turn.items.filter(item => item.text && item.phase !== 'commentary' &&
+    (item.type === 'exitedReviewMode' || (item.type === 'agentMessage' && item.phase === 'final_answer')))
+  return final.length ? final : turn.items.filter(item => item.type === 'agentMessage' && !item.phase && item.text).slice(-1)
+}
+
+export function conversationSections(input: ConversationExport): ConversationSection[] {
+  const turns = input.turns || []
+  const currentTurn = input.job && turns.find(turn => turn.id === (input.job?.turnId || input.job?.jobId))
+  const completeInHistory = !!input.job && !!currentTurn &&
+    (input.job.status === 'completed' || input.job.status === 'failed' || input.job.status === 'cancelled') &&
+    currentTurn.items.some(item => item.type === 'userMessage' && itemText(item).trim()) &&
+    (finalItems(currentTurn).length > 0 || !!currentTurn.error || currentTurn.status === 'failed')
+  const sections: ConversationSection[] = []
+  const add = (role: ConversationSection['role'], text: string) => {
+    if (text.trim()) sections.push({ role, text: text.trimEnd() })
+  }
+  for (const turn of turns) {
+    if (turn === currentTurn && !completeInHistory) continue
+    const finals = new Set(finalItems(turn))
+    for (const item of turn.items) {
+      if (item.type === 'userMessage') add('用户', itemText(item))
+      else if (finals.has(item)) add('Codex', item.text || '')
+    }
+  }
+  if (input.job && !completeInHistory) {
+    const currentUser = currentTurn?.items.find(item => item.type === 'userMessage')
+    const prompt = input.prompt || (currentUser ? itemText(currentUser) : '')
+    const answer = input.answer || input.job.output || (currentTurn ? finalItems(currentTurn).map(item => item.text).join('\n\n') : '')
+    if (prompt && sections.at(-1)?.text !== prompt) add('用户', prompt)
+    if (answer && sections.at(-1)?.text !== answer) add('Codex', answer)
+  }
+  return sections
+}
+
+function inlineCode(value: string) {
+  const clean = value.replace(/[\r\n]+/g, ' ')
+  const longest = Math.max(0, ...[...clean.matchAll(/`+/g)].map(match => match[0].length))
+  const fence = '`'.repeat(longest + 1)
+  const body = clean.startsWith('`') || clean.endsWith('`') ? ` ${clean} ` : clean
+  return `${fence}${body}${fence}`
+}
+
+export function formatConversationMarkdown(input: ConversationExport) {
+  const title = input.title.replace(/[\r\n]+/g, ' ').trim() || '会话'
+  const metadata = [
+    `> 目录：${inlineCode(input.cwd || '未知')}`,
+    `> 模型：${inlineCode(input.model || '未知')}`,
+    `> 努力程度：${inlineCode(input.effort || '未知')}`,
+    `> Fast：${input.fast == null ? '未知' : input.fast ? '已开启' : '未开启'}`,
+    `> 导出时间：${(input.exportedAt || new Date()).toISOString()}`,
+  ]
+  const sections = conversationSections(input).map(section => `## ${section.role}\n\n${section.text}`)
+  return [`# ${title}`, metadata.join('\n'), ...sections].join('\n\n') + '\n'
+}
+
+export function safeMarkdownFilename(title: string) {
+  const clean = title.normalize('NFKC').replace(/[^\p{L}\p{N}._-]+/gu, '-')
+    .replace(/^[._-]+|[._-]+$/g, '').slice(0, 80).replace(/[._-]+$/g, '') || 'codex-bridge-session'
+  return /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(clean) ? '_' + clean : clean
 }
 
 export function formatResetCountdown(iso?: string) {

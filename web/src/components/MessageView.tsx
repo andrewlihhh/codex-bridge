@@ -1,5 +1,5 @@
 import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { AlertCircle, Check, CheckCircle2, ChevronDown, Folder, LoaderCircle, ShieldAlert, SlidersHorizontal, X } from 'lucide-react'
+import { AlertCircle, Check, CheckCircle2, ChevronDown, Copy, Folder, LoaderCircle, ShieldAlert, SlidersHorizontal, X } from 'lucide-react'
 import { isActive, useBridge } from '../store'
 import type { ActivityStep, Approval, ApprovalDecision, Job, LiveActivityPhase, ParameterNotice, Turn } from '../types'
 import { folderLabel } from '../utils/format'
@@ -31,8 +31,24 @@ function Failure({ error }: { error: Turn['error'] }) {
 }
 
 function Answer({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false)
+  const reset = useRef<number | null>(null)
+  useEffect(() => () => { if (reset.current !== null) window.clearTimeout(reset.current) }, [])
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(text)
+      setCopied(true)
+      if (reset.current !== null) window.clearTimeout(reset.current)
+      reset.current = window.setTimeout(() => { setCopied(false); reset.current = null }, 1800)
+    } catch { useBridge.setState({ noticeBanner: '复制失败，请检查剪贴板权限' }) }
+  }
   return <article className="answer">
-    <div className="flex items-center gap-2 mb-3 font-semibold"><BrandMark size={23} />Codex</div>
+    <div className="flex items-center gap-2 mb-3 font-semibold"><BrandMark size={23} />Codex
+      <button type="button" className="answer-copy ml-auto" title={copied ? '已复制' : '复制完整回答'}
+        aria-label={copied ? '已复制' : '复制回答'} onClick={() => void copy()}>
+        {copied ? <Check size={13} /> : <Copy size={13} />}{copied ? '已复制' : '复制'}
+      </button>
+    </div>
     <Markdown text={text} />
   </article>
 }

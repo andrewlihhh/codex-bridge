@@ -10,6 +10,40 @@ export const isActive = (job: Job) => job.status === 'queued' || job.status === 
 const errorText = (error: unknown) => error instanceof Error ? error.message : String(error)
 const eventTime = (value?: string) => value && Number.isFinite(Date.parse(value)) ? Date.parse(value) : Date.now()
 const shortText = (value: string, limit = 180) => value.replace(/\s+/g, ' ').trim().slice(0, limit)
+const notificationsKey = 'codex-bridge-notifications'
+let chimeContext: AudioContext | null = null
+
+function savedNotificationsEnabled() {
+  try { return localStorage.getItem(notificationsKey) === 'true' }
+  catch { return false }
+}
+
+export function prepareNotificationChime() {
+  try {
+    if (typeof window.AudioContext !== 'function') return false
+    chimeContext ??= new window.AudioContext()
+    void chimeContext.resume().catch(() => { /* Browser audio policy may block playback. */ })
+    return true
+  } catch { return false }
+}
+
+export function playNotificationChime() {
+  try {
+    if (!prepareNotificationChime() || !chimeContext) return
+    const at = chimeContext.currentTime
+    const tone = chimeContext.createOscillator()
+    const volume = chimeContext.createGain()
+    tone.type = 'sine'
+    tone.frequency.setValueAtTime(660, at)
+    volume.gain.setValueAtTime(0.0001, at)
+    volume.gain.exponentialRampToValueAtTime(0.035, at + 0.025)
+    volume.gain.exponentialRampToValueAtTime(0.0001, at + 0.2)
+    tone.connect(volume).connect(chimeContext.destination)
+    tone.onended = () => { tone.disconnect(); volume.disconnect() }
+    tone.start(at)
+    tone.stop(at + 0.21)
+  } catch { /* No sound when Web Audio is unavailable or blocked. */ }
+}
 
 function userText(item: TurnItem) {
   if (item.text) return item.text
@@ -113,7 +147,9 @@ interface BridgeState {
   parameterNotices: ParameterNotice[]
   errorBanner: string
   noticeBanner: string
+  notificationsEnabled: boolean
   refreshing: boolean
+  setNotificationsEnabled: (enabled: boolean) => void
   toggleTheme: () => void
   setFilters: (search: string, cwd: string) => void
   loadMore: () => void
@@ -858,7 +894,12 @@ export const useBridge = create<BridgeState>((set, get) => {
     sessionSearch: '', projectFilter: '', knownProjects: [], jobs: [], activeJobCount: 0,
     cwd: '', sandboxMode: 'danger-full-access', backend: 'auto',
     selectedModel: '', selectedEffort: '', selectedServiceTier: '', parameterNotices: [], refreshing: false,
+    notificationsEnabled: savedNotificationsEnabled(),
     setFilters, refreshQuota, refresh, startPolling, rename, openJob, send, controlJob,
+    setNotificationsEnabled(enabled) {
+      try { localStorage.setItem(notificationsKey, String(enabled)) } catch { /* Session only. */ }
+      set({ notificationsEnabled: enabled })
+    },
     toggleTheme() {
       const theme = get().theme === 'dark' ? 'light' : 'dark'
       document.documentElement.dataset.theme = theme
