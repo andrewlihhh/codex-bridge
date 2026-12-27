@@ -275,6 +275,21 @@ function fileFixture(t) {
   return { handler, fileRoot, fileUrl };
 }
 
+test('GET /files/search returns ranked project files and rejects cwd outside fileRoot', async t => {
+  const { handler, fileRoot } = fileFixture(t);
+  const cwd = join(fileRoot, 'project');
+  mkdirSync(cwd);
+  writeFileSync(join(cwd, 'notes.md'), 'ok');
+  const url = '/files/search?' + new URLSearchParams({ cwd, q: 'not', limit: '20' });
+  const found = await direct(handler, 'GET', url);
+  assert.equal(found.status, 200);
+  assert.equal(found.json.cwd, cwd);
+  assert.deepEqual(found.json.files.map(file => file.relativePath), ['notes.md']);
+  const denied = await direct(handler, 'GET', '/files/search?' + new URLSearchParams({ cwd: process.cwd() }));
+  assert.equal(denied.status, 403);
+  assert.equal(denied.json.error.code, 'FORBIDDEN');
+});
+
 test('GET and HEAD /files provide safe previews and UTF-8 downloads', async t => {
   const { handler, fileRoot, fileUrl } = fileFixture(t);
   const files = [
@@ -645,7 +660,8 @@ test('optional token guards all API methods including MCP, SSE and files, leavin
   }
   assert.deepEqual((await direct(handler, 'GET', '/health')).json, { ok: true, authRequired: true });
   for (const url of ['/other.txt', '/jobs', '/sessions', '/models', '/account/quota', '/worktrees', '/approvals',
-    '/automations', '/inbox', '/studio/mcp', '/mcp', '/files?path=~/other.txt', '/jobs/j1/events', '/jobs?token=a-b?c']) {
+    '/automations', '/inbox', '/studio/mcp', '/mcp', '/files?path=~/other.txt',
+    '/files/search?' + new URLSearchParams({ cwd: webDistDir }), '/jobs/j1/events', '/jobs?token=a-b?c']) {
     const response = await direct(handler, 'GET', url);
     assert.equal(response.status, 401);
     assert.deepEqual(response.json.error, { code: 'UNAUTHORIZED', message: 'Valid access token required' });
@@ -657,6 +673,10 @@ test('optional token guards all API methods including MCP, SSE and files, leavin
   assert.equal((await direct(handler, 'GET', '/jobs', undefined, { 'x-bridge-token': 'a+b?c' })).status, 200);
   assert.match((await direct(handler, 'GET', '/jobs/j1/events?token=a%2Bb%3Fc')).text, /bridge-event/);
   assert.equal((await direct(handler, 'GET', '/files?path=~/other.txt&token=a%2Bb%3Fc')).text, 'ok');
+  const search = await direct(handler, 'GET', '/files/search?' + new URLSearchParams({ cwd: webDistDir }),
+    undefined, { 'x-bridge-token': 'a+b?c' });
+  assert.equal(search.status, 200);
+  assert.ok(search.json.files.some(file => file.name === 'other.txt'));
   assert.equal((await direct(createHttpHandler(manager, { authToken: '' }), 'GET', '/jobs')).status, 200);
 });
 

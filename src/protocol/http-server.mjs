@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BridgeError } from '../backends/interface.mjs';
+import { searchProjectFiles } from '../file-search.mjs';
 import { createMcpDispatcher } from './mcp-server.mjs';
 
 const TERMINAL = new Set(['completed', 'failed', 'cancelled']);
@@ -314,7 +315,13 @@ export function createHttpHandler(manager, options = {}) {
         return;
       }
       if (path === '/mcp' && req.method === 'DELETE') { res.writeHead(204); res.end(); return; }
-      if (read && path === '/health') value = await manager.health();
+      if (req.method === 'GET' && path === '/files/search') {
+        value = searchProjectFiles({
+          cwd: url.searchParams.get('cwd'), query: url.searchParams.get('q') || '',
+          limit: url.searchParams.get('limit') ?? 20,
+          homeDir: options.fileRoot || manager.config?.fileRoot || os.homedir()
+        });
+      } else if (read && path === '/health') value = await manager.health();
       else if (req.method === 'GET' && path === '/account/quota') {
         const refresh = ['1', 'true'].includes(url.searchParams.get('refresh'));
         res.setHeader('cache-control', 'no-store');

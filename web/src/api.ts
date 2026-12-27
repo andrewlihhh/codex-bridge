@@ -1,7 +1,7 @@
 import type {
   AccountQuota, CreateWorktreeInput, CreateWorktreeResult, Health, Job, JobInput,
   ModelDefaults, ModelOption, SessionDetail, SessionSummary, WorktreeListResponse,
-  Approval, ApprovalDecision, Automation, AutomationInput, InboxItem, McpStatus, StudioFile, StudioDocument,
+  Approval, ApprovalDecision, Automation, AutomationInput, InboxItem, FileSearchResult, McpStatus, StudioFile, StudioDocument,
 } from './types'
 
 const tokenKey = 'codex-bridge-token'
@@ -125,6 +125,8 @@ export const deleteInboxItem = (id: string) => apiRequest('/inbox/' + encodeURIC
 
 export const getStudio = (cwd: string) =>
   apiFetch<{ files: StudioFile[]; mcp: McpStatus }>('/studio/overview?' + new URLSearchParams({ cwd }))
+export const searchFiles = (cwd: string, query: string, limit = 20) =>
+  apiFetch<FileSearchResult>('/files/search?' + new URLSearchParams({ cwd, q: query, limit: String(limit) }))
 export const getStudioFile = (path: string, cwd: string) =>
   apiFetch<StudioDocument>('/studio/file?' + new URLSearchParams({ path, cwd }))
 export const saveStudioFile = (path: string, content: string, cwd: string) =>

@@ -319,6 +319,18 @@ export interface StudioFile {
   exists: boolean
 }
 
+export interface FileSearchEntry {
+  path: string
+  relativePath: string
+  name: string
+  ext: string
+}
+
+export interface FileSearchResult {
+  cwd: string
+  files: FileSearchEntry[]
+}
+
 export interface McpServer {
   name: string
   command?: string

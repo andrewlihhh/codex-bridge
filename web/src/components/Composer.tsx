@@ -1,12 +1,14 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
   ArrowUp, Check, CornerDownRight, Folder, LoaderCircle, Shield, Square, X, Zap,
 } from 'lucide-react'
 import { currentModel, isActive, resolveModelSettings, useBridge } from '../store'
-import type { ApprovalPolicy, Backend, Job, SandboxMode, ServiceTier } from '../types'
+import { getStudio, searchFiles } from '../api'
+import type { ApprovalPolicy, Backend, FileSearchEntry, Job, SandboxMode, ServiceTier, StudioFile } from '../types'
 import { folderLabel } from '../utils/format'
 import { OptionMenu, useFloatingPopover } from './OptionMenu'
+import { canExportCurrentConversation, exportCurrentConversation } from './TopBar'
 
 function JobControls({ job }: { job: Job }) {
   const [instruction, setInstruction] = useState('')
@@ -128,6 +130,23 @@ function Options() {
   </div>
 }
 
+type SuggestionToken = { kind: 'file' | 'slash'; query: string; start: number; end: number }
+type Suggestion = { id: string; label: string; detail: string; kind: 'file' | 'quick' | 'skill'; value: string }
+const skillCache = new Map<string, Promise<StudioFile[]>>()
+
+function tokenAtCaret(value: string, caret: number): SuggestionToken | null {
+  const before = value.slice(0, caret)
+  const slash = /(^|\n)\/([^\s]*)$/.exec(before)
+  if (slash) return { kind: 'slash', query: slash[2], start: caret - slash[2].length - 1, end: caret }
+  const file = /(^|\s)@([^\s]*)$/.exec(before)
+  if (file) return { kind: 'file', query: file[2], start: caret - file[2].length - 1, end: caret }
+  return null
+}
+
+function tokenKey(token: SuggestionToken) {
+  return `${token.kind}:${token.start}:${token.end}:${token.query}`
+}
+
 export function Composer() {
   const state = useBridge()
   const thread = useBridge(s => s.activeThreadId)
@@ -136,7 +155,20 @@ export function Composer() {
   const send = useBridge(s => s.send)
   const [prompt, setPrompt] = useState('')
   const [sending, setSending] = useState(false)
+  const [token, setToken] = useState<SuggestionToken | null>(null)
+  const [activeIndex, setActiveIndex] = useState(0)
+  const [fileState, setFileState] = useState<{ key: string; files: FileSearchEntry[]; loading: boolean; error: boolean }>({
+    key: '', files: [], loading: false, error: false,
+  })
+  const [skillState, setSkillState] = useState<{ cwd: string; files: StudioFile[]; loading: boolean; error: boolean }>({
+    cwd: '', files: [], loading: false, error: false,
+  })
   const textarea = useRef<HTMLTextAreaElement>(null)
+  const composer = useRef<HTMLDivElement>(null)
+  const popup = useRef<HTMLDivElement>(null)
+  const composing = useRef(false)
+  const dismissed = useRef<string | null>(null)
+  const cwd = state.cwd || state.health?.defaultCwd || ''
   const running = job && isActive(job)
   const { changes, hasPendingChange } = resolveModelSettings(state)
   const changeText = changes.map(change => `${change.label} ${change.from} → ${change.to}`).join(' · ')
@@ -148,6 +180,125 @@ export function Composer() {
     field.style.height = field.scrollHeight + 'px'
   }, [prompt])
 
+  useEffect(() => {
+    if (token?.kind !== 'file') return
+    const key = `${cwd}:${tokenKey(token)}`
+    if (!cwd) {
+      setFileState({ key, files: [], loading: false, error: true })
+      return
+    }
+    let live = true
+    setFileState({ key, files: [], loading: true, error: false })
+    const timer = window.setTimeout(() => {
+      void searchFiles(cwd, token.query, 20).then(result => {
+        if (live) setFileState({ key, files: result.files, loading: false, error: false })
+      }).catch(() => {
+        if (live) setFileState({ key, files: [], loading: false, error: true })
+      })
+    }, 120)
+    return () => { live = false; window.clearTimeout(timer) }
+  }, [cwd, token])
+
+  useEffect(() => {
+    if (token?.kind !== 'slash') return
+    let live = true
+    setSkillState({ cwd, files: [], loading: true, error: false })
+    let request = skillCache.get(cwd)
+    if (!request) {
+      request = getStudio(cwd).then(result => result.files.filter(file => file.category === 'skill' &&
+        /[\\/]SKILL\.md$/.test(file.path))).catch(error => {
+        skillCache.delete(cwd)
+        throw error
+      })
+      skillCache.set(cwd, request)
+    }
+    void request.then(files => {
+      if (live) setSkillState({ cwd, files, loading: false, error: false })
+    }).catch(() => {
+      if (live) setSkillState({ cwd, files: [], loading: false, error: true })
+    })
+    return () => { live = false }
+  }, [cwd, token?.kind])
+
+  useEffect(() => {
+    if (!token) return
+    function outside(event: PointerEvent) {
+      if (event.target instanceof Element && (event.target.closest('[data-composer-suggestions]') ||
+        event.target === textarea.current)) return
+      dismissed.current = tokenKey(token!)
+      setToken(null)
+    }
+    document.addEventListener('pointerdown', outside)
+    return () => document.removeEventListener('pointerdown', outside)
+  }, [token])
+
+  function updateToken(field: HTMLTextAreaElement) {
+    if (composing.current || field.selectionStart !== field.selectionEnd) return
+    const next = tokenAtCaret(field.value, field.selectionStart)
+    if (!next) dismissed.current = null
+    const visible = next && tokenKey(next) !== dismissed.current ? next : null
+    if (token?.kind !== visible?.kind || token?.start !== visible?.start ||
+      token?.end !== visible?.end || token?.query !== visible?.query) {
+      setActiveIndex(0)
+      setToken(visible)
+    }
+  }
+
+  const currentKey = token ? `${cwd}:${tokenKey(token)}` : ''
+  const fileMatches = fileState.key === currentKey ? fileState.files : []
+  const skillMatches = skillState.cwd === cwd ? skillState.files : []
+  const needle = token?.query.toLocaleLowerCase() || ''
+  const suggestions: Suggestion[] = token?.kind === 'file'
+    ? fileMatches.map(file => ({ id: file.path, label: file.name, detail: file.relativePath,
+      kind: 'file', value: file.relativePath }))
+    : token?.kind === 'slash' ? [
+      { id: 'new', label: '新建对话', detail: '/new', kind: 'quick' as const, value: 'new' },
+      { id: 'worktrees', label: '打开 Worktrees', detail: '/worktrees', kind: 'quick' as const, value: 'worktrees' },
+      { id: 'automations', label: '打开自动化', detail: '/automations', kind: 'quick' as const, value: 'automations' },
+      { id: 'studio', label: '打开 Studio', detail: '/studio', kind: 'quick' as const, value: 'studio' },
+      ...(canExportCurrentConversation(state) ? [{ id: 'export', label: '导出 Markdown', detail: '/export',
+        kind: 'quick' as const, value: 'export' }] : []),
+      ...skillMatches.map(file => ({ id: file.path, label: file.label, detail: file.path,
+        kind: 'skill' as const, value: file.path })),
+    ].filter(item => !needle || [item.id, item.label, item.detail].some(part => part.toLocaleLowerCase().includes(needle)))
+      .slice(0, 50) : []
+  const selected = Math.min(activeIndex, Math.max(0, suggestions.length - 1))
+  const floating = useFloatingPopover(!!token, composer, popup, 'up', 440, suggestions.length)
+
+  useEffect(() => {
+    if (token && suggestions.length) {
+      popup.current?.querySelector(`#composer-suggestion-${selected}`)?.scrollIntoView({ block: 'nearest' })
+    }
+  }, [token, selected, suggestions.length])
+
+  function replaceToken(replacement: string) {
+    const field = textarea.current
+    if (!field || !token || field.value.slice(token.start, token.end) !==
+      (token.kind === 'file' ? '@' : '/') + token.query) return
+    const next = field.value.slice(0, token.start) + replacement + field.value.slice(token.end)
+    const caret = token.start + replacement.length
+    setPrompt(next)
+    setToken(null)
+    dismissed.current = null
+    requestAnimationFrame(() => {
+      if (!field.isConnected) return
+      field.focus()
+      field.setSelectionRange(caret, caret)
+    })
+  }
+
+  function choose(item: Suggestion) {
+    if (!token) return
+    if (item.kind === 'file') replaceToken(item.value + ' ')
+    else if (item.kind === 'skill') replaceToken(`请先阅读并遵循技能文件 ${item.value} 的指令：`)
+    else {
+      replaceToken('')
+      if (item.value === 'new') newChat()
+      else if (item.value === 'export') exportCurrentConversation()
+      else useBridge.setState({ navTab: item.value as 'worktrees' | 'automations' | 'studio', drawerOpen: false })
+    }
+  }
+
   async function submit() {
     if (!prompt.trim() || running || sending) return
     setSending(true)
@@ -158,7 +309,7 @@ export function Composer() {
   return <div className="composer-area">
     <div className="max-w-3xl mx-auto">
       {running && <JobControls job={job} key={job.jobId} />}
-      <div className="composer">
+      <div className="composer" ref={composer}>
         {(thread || hasPendingChange) && <div className="composer-top-row">
           {thread && <div className="resume" title={thread}>
             <CornerDownRight size={13} />继续当前会话
@@ -170,10 +321,38 @@ export function Composer() {
           </div>}
         </div>}
         <textarea id="prompt" ref={textarea} rows={2} value={prompt} aria-label="发送消息"
+          aria-controls={token ? 'composer-suggestions' : undefined}
+          aria-activedescendant={token && suggestions.length ? `composer-suggestion-${selected}` : undefined}
           placeholder={running ? '可先起草下一条消息…' : '给 Codex 发送消息…'}
-          onChange={e => setPrompt(e.target.value)}
+          onChange={e => { setPrompt(e.target.value); updateToken(e.currentTarget) }}
+          onSelect={e => updateToken(e.currentTarget)}
+          onClick={e => updateToken(e.currentTarget)}
+          onCompositionStart={() => { composing.current = true; setToken(null) }}
+          onCompositionEnd={e => {
+            composing.current = false
+            updateToken(e.currentTarget)
+          }}
           onKeyDown={e => {
-            if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.nativeEvent.isComposing) {
+            if (e.nativeEvent.isComposing || composing.current) return
+            if (token && !e.ctrlKey && !e.metaKey && !e.altKey) {
+              if (e.key === 'Escape') {
+                e.preventDefault(); e.stopPropagation()
+                dismissed.current = tokenKey(token)
+                setToken(null)
+                return
+              }
+              if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && suggestions.length) {
+                e.preventDefault()
+                setActiveIndex(index => (index + (e.key === 'ArrowDown' ? 1 : -1) + suggestions.length) % suggestions.length)
+                return
+              }
+              if ((e.key === 'Enter' || e.key === 'Tab') && suggestions[selected]) {
+                e.preventDefault()
+                choose(suggestions[selected])
+                return
+              }
+            }
+            if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
               e.preventDefault()
               void submit()
             }
@@ -186,6 +365,25 @@ export function Composer() {
           </button>
         </div>
       </div>
+      {token && createPortal(<div ref={popup} id="composer-suggestions" data-composer-suggestions
+        className="composer-suggestions" style={floating} role="listbox"
+        aria-label={token.kind === 'file' ? '项目文件' : '快捷命令和技能'}>
+        <div className="composer-suggestions-heading">{token.kind === 'file' ? '项目文件' : '快捷命令与技能'}</div>
+        {suggestions.map((item, index) => <button key={item.id} id={`composer-suggestion-${index}`}
+          type="button" role="option" aria-selected={index === selected} tabIndex={-1}
+          className="composer-suggestion" onMouseDown={e => e.preventDefault()}
+          onMouseEnter={() => setActiveIndex(index)} onClick={() => choose(item)}>
+          <span className="composer-suggestion-name">{item.label}</span>
+          <span className="composer-suggestion-path" title={item.detail}>{item.detail}</span>
+        </button>)}
+        {!suggestions.length && <div className="composer-suggestions-empty">{
+          token.kind === 'file' ? fileState.key !== currentKey || fileState.loading ? '正在搜索文件…' :
+            fileState.error ? '无法搜索当前目录' : '没有匹配文件' :
+            skillState.loading && skillState.cwd === cwd ? '正在读取技能…' :
+              skillState.error && skillState.cwd === cwd ? '技能列表暂不可用' : '没有匹配项'
+        }</div>}
+        <div className="composer-suggestions-help">↑↓ 选择 · Enter / Tab 插入 · Esc 关闭</div>
+      </div>, document.body)}
     </div>
   </div>
 }
