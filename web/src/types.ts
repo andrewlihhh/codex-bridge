@@ -282,7 +282,8 @@ export interface AutomationInput {
   name: string
   prompt: string
   cwd: string
-  intervalMins: number
+  intervalMins?: number
+  cronExpr?: string | null
   mode: SandboxMode
   enabled?: boolean
   model?: string | null
@@ -292,6 +293,7 @@ export interface AutomationInput {
 
 export interface Automation extends AutomationInput {
   id: string
+  cronExpr?: string | null
   enabled: boolean
   nextRunAt: string | null
   lastRunAt: string | null

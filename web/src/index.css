@@ -690,8 +690,26 @@ main > div:has(> .banner) { max-height: 20dvh; overflow-y: auto; }
 .automations .tabs { margin: 0; gap: 4px; }
 .automations .tabs button { padding-inline: 12px; gap: 7px; height: 32px; }
 .automations .wt-hint { line-height: 1.8; }
-.automations .wt-result pre { max-height: 36dvh; overflow-wrap: anywhere; }
 .automations .wt-panel fieldset { min-width: 0; }
+.schedule-options { display: grid; gap: 9px; color: var(--text-secondary); font-size: 13px; }
+.schedule-options > label { min-width: 0; }
+.schedule-mode { display: flex; flex-wrap: wrap; gap: 6px; }
+.schedule-mode button, .schedule-presets button {
+  border: 1px solid var(--border-strong); border-radius: 9999px; padding: 6px 11px;
+  background: var(--bg-canvas); color: var(--text-secondary); font-size: 12px;
+}
+.schedule-mode button[aria-pressed="true"], .schedule-presets button[aria-pressed="true"] {
+  background: var(--text-primary); color: var(--bg-canvas); border-color: var(--text-primary);
+}
+.schedule-presets { display: flex; flex-wrap: wrap; gap: 6px; }
+.schedule-options .wt-hint { margin: 0; }
+.inbox-markdown {
+  max-height: 36dvh; min-width: 0; overflow: auto; overflow-wrap: anywhere;
+  padding: 12px 14px; margin-top: 12px; border-radius: 16px;
+  background: var(--bg-canvas); border: 1px solid var(--border-subtle);
+}
+.inbox-markdown .markdown { font-size: 13px; }
+.inbox-markdown pre { max-width: 100%; overflow: auto; }
 .automations .wt-fields select, .automations textarea, .token-overlay input, .studio-editor textarea {
   display: block; width: 100%; background: var(--bg-canvas); color: var(--text-primary);
   padding: 8px 10px; border: 1px solid var(--border-strong); border-radius: 14px;

@@ -3,10 +3,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { BridgeError, SANDBOX_MODES } from './backends/interface.mjs';
+import { nextCronRun, validateCron } from './cron.mjs';
 
 const statuses = ['unread', 'accepted', 'dismissed'];
 const now = () => new Date(Date.now()).toISOString();
 const nextRun = minutes => new Date(Date.now() + minutes * 60000).toISOString();
+const nextScheduledRun = values => values.cronExpr
+  ? nextCronRun(values.cronExpr, new Date(Date.now())) : nextRun(values.intervalMins);
 const invalid = message => { throw new BridgeError('INVALID_ARGUMENT', message); };
 
 function row(record) {
@@ -20,8 +23,12 @@ function fields(input, previous = {}) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) invalid('Expected an automation object');
   const values = { mode: 'read-only', enabled: true, ...previous, ...input };
   if ('interval_mins' in input) values.intervalMins = input.interval_mins;
+  if ('cron_expr' in input) values.cronExpr = input.cron_expr;
   if ('service_tier' in input) values.serviceTier = input.service_tier;
-  const { name, cwd, prompt, mode, model, effort, serviceTier, intervalMins, enabled } = values;
+  const { name, cwd, prompt, mode, model, effort, serviceTier, enabled } = values;
+  if (values.cronExpr != null && typeof values.cronExpr !== 'string') invalid('Expected a Cron expression');
+  const cronExpr = values.cronExpr?.trim() ? validateCron(values.cronExpr) : null;
+  const intervalMins = values.intervalMins === undefined && cronExpr ? 60 : values.intervalMins;
   for (const [key, value] of Object.entries({ name, cwd, prompt })) {
     if (typeof value !== 'string' || !value.trim()) invalid(`${key} is required`);
   }
@@ -36,7 +43,8 @@ function fields(input, previous = {}) {
   if (serviceTier && !['default', 'priority', 'flex'].includes(serviceTier)) invalid('Invalid serviceTier');
   return {
     name: name.trim(), cwd: path.resolve(cwd.trim()), prompt, mode, model: model?.trim() || null,
-    effort: effort?.trim() || null, serviceTier: serviceTier || null, intervalMins, enabled: Number(enabled)
+    effort: effort?.trim() || null, serviceTier: serviceTier || null, intervalMins, cronExpr,
+    enabled: Number(enabled)
   };
 }
 
@@ -51,7 +59,7 @@ export class AutomationManager {
       CREATE TABLE IF NOT EXISTS automations (
         id TEXT PRIMARY KEY, name TEXT NOT NULL, cwd TEXT NOT NULL, prompt TEXT NOT NULL,
         mode TEXT NOT NULL DEFAULT 'read-only', model TEXT, effort TEXT, service_tier TEXT,
-        interval_mins INTEGER NOT NULL, enabled INTEGER NOT NULL DEFAULT 1,
+        interval_mins INTEGER NOT NULL, cron_expr TEXT, enabled INTEGER NOT NULL DEFAULT 1,
         last_run_at TEXT, next_run_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
       );
       CREATE TABLE IF NOT EXISTS inbox (
@@ -60,6 +68,10 @@ export class AutomationManager {
       );
       CREATE INDEX IF NOT EXISTS inbox_status ON inbox(status, created_at);
     `);
+    const columns = this.db.prepare('PRAGMA table_info(automations)').all();
+    if (!columns.some(column => column.name === 'cron_expr')) {
+      this.db.exec('ALTER TABLE automations ADD COLUMN cron_expr TEXT');
+    }
   }
 
   listAutomations() {
@@ -73,19 +85,20 @@ export class AutomationManager {
   createAutomation(input) {
     const values = fields(input);
     return row(this.db.prepare(`INSERT INTO automations
-      (id, name, cwd, prompt, mode, model, effort, service_tier, interval_mins, enabled, next_run_at, created_at, updated_at)
-      VALUES ($id,$name,$cwd,$prompt,$mode,$model,$effort,$serviceTier,$intervalMins,$enabled,$next,$now,$now)
-      RETURNING *`).get({ ...values, id: randomUUID(), now: now(), next: values.enabled ? nextRun(values.intervalMins) : null }));
+      (id, name, cwd, prompt, mode, model, effort, service_tier, interval_mins, cron_expr, enabled, next_run_at, created_at, updated_at)
+      VALUES ($id,$name,$cwd,$prompt,$mode,$model,$effort,$serviceTier,$intervalMins,$cronExpr,$enabled,$next,$now,$now)
+      RETURNING *`).get({ ...values, id: randomUUID(), now: now(), next: values.enabled ? nextScheduledRun(values) : null }));
   }
 
   updateAutomation(id, patch) {
     const previous = this.#get(id);
     const values = fields(patch, previous);
-    const reschedule = !previous.enabled || previous.intervalMins !== values.intervalMins;
-    const next = !values.enabled ? null : reschedule ? nextRun(values.intervalMins) : previous.nextRunAt;
+    const reschedule = (!previous.enabled && values.enabled) || previous.intervalMins !== values.intervalMins ||
+      previous.cronExpr !== values.cronExpr;
+    const next = !values.enabled ? null : reschedule ? nextScheduledRun(values) : previous.nextRunAt;
     return row(this.db.prepare(`UPDATE automations SET name=$name, cwd=$cwd, prompt=$prompt,
       mode=$mode, model=$model, effort=$effort, service_tier=$serviceTier, interval_mins=$intervalMins,
-      enabled=$enabled, next_run_at=$next, updated_at=$now WHERE id=$id RETURNING *`)
+      cron_expr=$cronExpr, enabled=$enabled, next_run_at=$next, updated_at=$now WHERE id=$id RETURNING *`)
       .get({ ...values, next, now: now(), id }));
   }
 
@@ -125,9 +138,10 @@ export class AutomationManager {
         VALUES (?,?,?,?,?,?,?,?,?) RETURNING *`)
         .get(randomUUID(), id, name, job.jobId ?? null, job.threadId ?? null, summary, output, error, timestamp));
       // A user may have edited, paused or removed the schedule during the wait.
-      const current = this.db.prepare('SELECT interval_mins, enabled FROM automations WHERE id = ?').get(id);
+      const current = this.db.prepare('SELECT interval_mins, cron_expr, enabled FROM automations WHERE id = ?').get(id);
       const updated = current && this.db.prepare(`UPDATE automations SET last_run_at=?, next_run_at=?,
-        updated_at=? WHERE id=? RETURNING *`).get(timestamp, current.enabled ? nextRun(current.interval_mins) : null, timestamp, id);
+        updated_at=? WHERE id=? RETURNING *`).get(timestamp, current.enabled
+        ? nextScheduledRun({ intervalMins: current.interval_mins, cronExpr: current.cron_expr }) : null, timestamp, id);
       this.db.exec('COMMIT');
       return { automation: updated ? row(updated) : null, inboxItem };
     } catch (error) {

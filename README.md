@@ -26,7 +26,7 @@ npm run daemon
 - **模型参数** 顶部与底部实时展示实际生效的模型、努力程度、Fast 和 Daybreak。参数覆盖按会话隔离；修改后，对话内会提示生效时机与确认状态。
 - **权限与审批** 新会话默认全权限（`danger-full-access`），可随时在界面切换为 `workspace-write` 或 `read-only`。审批默认「自动放行」(`never`)；Web 端可选「执行前审批」(`on-request`)，通过审批卡片批准一次、本会话允许、拒绝或中止。MCP 的 `codex_run` 和自动化使用 `never`。
 - **并行会话** 使用 `git worktree` 隔离目录与分支，可选共享依赖和运行 `.codex/setup.sh`；仅对可信项目启用脚本。
-- **自动化与收件箱** 支持按分钟调度、暂停和立即运行。守护进程每 30 秒检查到期任务，结果用内置 `node:sqlite` 存入数据目录的 `automations.sqlite`。收件箱可采纳、忽略、删除或继续对话。
+- **自动化与收件箱** 支持按分钟或本地时间的 5 字段 Cron 调度，可在线新建、编辑、暂停和立即运行。守护进程每 30 秒检查到期任务，结果用内置 `node:sqlite` 存入数据目录的 `automations.sqlite`。收件箱以 Markdown 展示结果，可采纳、忽略、删除或继续对话。
 - **Studio 与 MCP** Studio 白名单编辑器可编辑 `~/.codex/config.toml`、全局及项目 `AGENTS.md` 和指定技能目录的 `SKILL.md`；项目须在用户主目录内，文件上限 512 KiB，支持 Ctrl/⌘+S 原子保存。MCP 监控面板只读显示 Antigravity 和 Codex 服务及 HTTP 地址，敏感环境变量与 URL 查询参数值显示为 `***`。Stdio 和 Streamable HTTP 共提供 8 个 MCP 工具；同一守护进程的 [HTTP MCP](http://127.0.0.1:7391/mcp) 任务也会显示。
 
 ## 可选本地令牌
