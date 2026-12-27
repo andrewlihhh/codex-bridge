@@ -109,7 +109,9 @@ function normalizeTurnItem(item) {
       const parts = Array.isArray(item.content) ? item.content : [];
       const text = parts.filter(part => typeof part === 'string' || part?.type === 'text')
         .map(part => typeof part === 'string' ? part : part.text).join('\n');
-      return { type, id, text };
+      const images = parts.filter(part => part?.type === 'localImage' && typeof part.path === 'string')
+        .map(part => part.path);
+      return { type, id, text, ...(images.length ? { images } : {}) };
     }
     case 'agentMessage':
       return { type, id, text: item.text || '', phase: item.phase || null };
@@ -460,7 +462,7 @@ export class AppServerBackend {
     }
   }
 
-  async #startTurn(connection, { kind = 'task', cwd, mode, prompt, threadId, model, effort, serviceTier,
+  async #startTurn(connection, { kind = 'task', cwd, mode, prompt, images, threadId, model, effort, serviceTier,
     reviewTarget, onEvent, onStarted, approvalPolicy = 'never', onApprovalRequest } = {}) {
     if (!['never', 'on-request'].includes(approvalPolicy)) throw new BridgeError('INVALID_ARGUMENT', 'Invalid approval policy');
     const { peer } = connection;
@@ -477,6 +479,11 @@ export class AppServerBackend {
     });
     const activeThreadId = threadResult?.thread?.id || threadId;
     if (!activeThreadId) throw new Error('App-server did not return a thread ID');
+    const input = [
+      ...(prompt && prompt.trim() ? [{ type: 'text', text: prompt }] : []),
+      ...(images || []).map(imgPath => ({ type: 'localImage', path: imgPath })),
+    ];
+    if (!input.length) input.push({ type: 'text', text: prompt });
     const turnResult = kind === 'review'
       ? await peer.request('review/start', {
         threadId: activeThreadId,
@@ -484,7 +491,7 @@ export class AppServerBackend {
       }, { timeoutMs: this.rpcTimeoutMs })
       : await peer.request('turn/start', {
         threadId: activeThreadId,
-        input: [{ type: 'text', text: prompt }],
+        input,
         cwd,
         approvalPolicy,
         ...(model ? { model } : {}),

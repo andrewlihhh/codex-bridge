@@ -15,7 +15,7 @@ function optionalServiceTier(serviceTier) {
   return serviceTier ? ['-c', `service_tier=${JSON.stringify(serviceTier)}`] : [];
 }
 
-export function buildArgs({ kind = 'task', cwd, mode, threadId, model, effort, serviceTier, outputPath, isGit, reviewTarget }) {
+export function buildArgs({ kind = 'task', cwd, mode, threadId, model, effort, serviceTier, outputPath, isGit, reviewTarget, images }) {
   const overrides = [...optionalModel(model), ...optionalEffort(effort), ...optionalServiceTier(serviceTier)];
   if (threadId) {
     return ['exec', 'resume', '--json', ...overrides,
@@ -30,7 +30,8 @@ export function buildArgs({ kind = 'task', cwd, mode, threadId, model, effort, s
       ...(isGit ? [] : ['--skip-git-repo-check']), '-o', outputPath, ...selector];
   }
   return ['exec', '--json', '-C', cwd, '-s', mode, ...overrides,
-    ...(isGit ? [] : ['--skip-git-repo-check']), '-o', outputPath, '-'];
+    ...(isGit ? [] : ['--skip-git-repo-check']), '-o', outputPath,
+    ...(images || []).flatMap(imgPath => ['-i', imgPath]), '-'];
 }
 
 function errorText(error) {
@@ -81,10 +82,10 @@ export class ExecJsonBackend {
   }
 
   async startRun({ jobId, kind = 'task', cwd, mode = 'read-only', prompt = '', threadId,
-    model, effort, serviceTier, reviewTarget, outputPath, onEvent = () => {}, onStarted = () => {} }) {
+    model, effort, serviceTier, reviewTarget, outputPath, images, onEvent = () => {}, onStarted = () => {} }) {
     if (!outputPath) throw new BridgeError('INVALID_OUTPUT_PATH', 'outputPath is required');
     const args = buildArgs({ kind, cwd, mode, threadId, model, effort, serviceTier, outputPath,
-      isGit: isGitRepo(cwd), reviewTarget });
+      isGit: isGitRepo(cwd), reviewTarget, images });
     const effectivePrompt = kind === 'review' && reviewTarget?.type === 'custom'
       ? reviewTarget.instructions
       : kind === 'review' && threadId

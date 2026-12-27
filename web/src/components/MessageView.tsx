@@ -1,7 +1,8 @@
 import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { AlertCircle, Check, CheckCircle2, ChevronDown, Copy, Folder, LoaderCircle, ShieldAlert, SlidersHorizontal, X } from 'lucide-react'
 import { isActive, useBridge } from '../store'
-import type { ActivityStep, Approval, ApprovalDecision, Job, LiveActivityPhase, ParameterNotice, Turn } from '../types'
+import { withAuthQuery } from '../api'
+import type { ActivityStep, Approval, ApprovalDecision, Job, LiveActivityPhase, ParameterNotice, Turn, TurnItem } from '../types'
 import { folderLabel } from '../utils/format'
 import { BrandMark } from './BrandMark'
 import { Markdown } from './Markdown'
@@ -76,6 +77,25 @@ function ParameterNoticeCard({ notice }: { notice: ParameterNotice }) {
   </section>
 }
 
+function messageImages(item: TurnItem) {
+  if (item.images?.length) return item.images
+  return (item.content || []).filter(part => typeof part !== 'string' && part.type === 'localImage' && typeof part.path === 'string')
+    .map(part => typeof part === 'string' ? '' : part.path || '')
+}
+
+function UserMessage({ text, images = [] }: { text?: string; images?: string[] }) {
+  return <article className="user-message">
+    {images.length > 0 && <div className="message-images">{images.map((imagePath, index) => {
+      const src = withAuthQuery('/files?path=' + encodeURIComponent(imagePath))
+      return <a href={src} target="_blank" rel="noopener noreferrer" key={`${imagePath}-${index}`}
+        title="在新标签页查看图片" aria-label={`查看图片 ${index + 1}`}>
+        <img src={src} alt={`图片 ${index + 1}`} loading="lazy" />
+      </a>
+    })}</div>}
+    {text && <div>{text}</div>}
+  </article>
+}
+
 const History = memo(function History({ turns }: { turns: Turn[] }) {
   return <>{turns.map((turn, index) => {
     const items = turn.items
@@ -85,10 +105,11 @@ const History = memo(function History({ turns }: { turns: Turn[] }) {
       items.filter(item => item.type === 'agentMessage' && !item.phase).at(-1)
     return <Fragment key={turn.id || index}>
       {items.map((item, i) => {
-        if (!item.text || item.phase === 'commentary') return null
         if (item.type === 'userMessage') {
-          return <article key={item.id || i} className="user-message">{item.text}</article>
+          const images = messageImages(item)
+          return item.text || images.length ? <UserMessage key={item.id || i} text={item.text} images={images} /> : null
         }
+        if (!item.text || item.phase === 'commentary') return null
         if (item === fallback || final.includes(item)) return <Answer key={item.id || i} text={item.text} />
         return null
       })}
@@ -213,6 +234,7 @@ export function MessageView() {
   const pending = approvals.filter(a => job ? isActive(job) && a.jobId === job.jobId : a.threadId === threadId)
   const output = useBridge(s => s.activeJobOutput)
   const prompt = useBridge(s => s.activeJobPrompt)
+  const activeImages = useBridge(s => s.activeJobImages)
   const loading = useBridge(s => s.activeJobLoading)
   const steps = useBridge(s => s.activitySteps)
   const parameterNotices = useBridge(s => s.parameterNotices)
@@ -228,9 +250,11 @@ export function MessageView() {
   const hasCurrentAnswer = !!currentTurn?.items.some(item => item.text &&
     (item.type === 'exitedReviewMode' || (item.type === 'agentMessage' && item.phase !== 'commentary')))
   const completeInHistory = !!job && !isActive(job) && !!currentTurn &&
-    currentTurn.items.some(item => item.type === 'userMessage' && item.text) &&
+    currentTurn.items.some(item => item.type === 'userMessage' && (item.text || messageImages(item).length)) &&
     (hasCurrentAnswer || !!currentTurn.error || currentTurn.status === 'failed')
   const currentPrompt = prompt || currentTurn?.items.find(item => item.type === 'userMessage')?.text || ''
+  const turnImages = currentTurn?.items.flatMap(item => item.type === 'userMessage' ? messageImages(item) : []) || []
+  const currentImages = activeImages.length ? activeImages : turnImages.length ? turnImages : job?.images || []
   const currentAnswer = output || currentTurn?.items.filter(item => item.type === 'agentMessage' && item.phase !== 'commentary').at(-1)?.text || ''
 
   useLayoutEffect(() => {
@@ -273,7 +297,7 @@ export function MessageView() {
           {sessionLoading ? <LoaderCircle className="spin mx-auto" size={18} /> : '暂无消息'}
         </p>}
         {job && !completeInHistory && <>
-          {currentPrompt && <article className="user-message">{currentPrompt}</article>}
+          {(currentPrompt || currentImages.length > 0) && <UserMessage text={currentPrompt} images={currentImages} />}
           {(isActive(job) || steps.length > 0) && <LiveActivityCard key={job.jobId} job={job} />}
           {!isActive(job) && steps.length === 0 && <div className="job-meta"><JobStatus status={job.status} /></div>}
           {job.status === 'failed' && <Failure error={job.error} />}

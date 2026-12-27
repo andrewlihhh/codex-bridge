@@ -51,6 +51,12 @@ function userText(item: TurnItem) {
     .map(part => typeof part === 'string' ? part : part.text || '').filter(Boolean).join('\n')
 }
 
+function userImages(item: TurnItem) {
+  if (item.images?.length) return item.images
+  return (item.content || []).filter(part => typeof part !== 'string' && part.type === 'localImage' && typeof part.path === 'string')
+    .map(part => typeof part === 'string' ? '' : part.path || '')
+}
+
 function commandTitle(command?: string | string[]) {
   const raw = Array.isArray(command)
     ? (/^(?:\/bin\/)?(?:bash|sh)$/.test(command[0] || '') && command[1] === '-lc' ? command.slice(2).join(' ') : command.join(' '))
@@ -132,6 +138,7 @@ interface BridgeState {
   sessionLoading: boolean
   activeJob: Job | null
   activeJobPrompt: string
+  activeJobImages: string[]
   activeJobOutput: string
   activeJobLoading: boolean
   liveActivityPhase: LiveActivityPhase
@@ -160,7 +167,7 @@ interface BridgeState {
   openSession: (session: SessionSummary) => void
   openJob: (job: Job) => void
   rename: (id: string, name: string) => Promise<boolean>
-  send: (prompt: string) => Promise<boolean>
+  send: (prompt: string, images?: string[]) => Promise<boolean>
   controlJob: (job: Job, instruction?: string) => Promise<boolean>
   chooseModel: (id: string) => void
   chooseEffort: (effort: string) => void
@@ -228,7 +235,7 @@ export function worktreeRepo({ worktreeCwd, cwd, knownProjects, health, mode, pr
 
 const emptyView = {
   activeThreadId: null, activeSession: null, sessionLoading: false,
-  activeJob: null, activeJobPrompt: '', activeJobOutput: '', activeJobLoading: false,
+  activeJob: null, activeJobPrompt: '', activeJobImages: [], activeJobOutput: '', activeJobLoading: false,
   liveActivityPhase: 'queued' as LiveActivityPhase, activitySteps: [] as ActivityStep[],
   activityStartedAt: null, activityFinishedAt: null,
   drawerOpen: false, quotaOpen: false, directoryOpen: false, openOptionMenu: null,
@@ -345,9 +352,9 @@ export const useBridge = create<BridgeState>((set, get) => {
     })
   }
 
-  function jobActivity(job: Job, prompt = '') {
+  function jobActivity(job: Job, prompt = '', images = job.images || []) {
     return {
-      activeJobPrompt: prompt, activeJobOutput: job.output || '', activeJobLoading: false,
+      activeJobPrompt: prompt, activeJobImages: images, activeJobOutput: job.output || '', activeJobLoading: false,
       liveActivityPhase: activityPhase(job.status), activitySteps: [] as ActivityStep[],
       activityStartedAt: eventTime(job.createdAt),
       activityFinishedAt: isActive(job) ? null : eventTime(job.finishedAt || job.updatedAt),
@@ -555,7 +562,8 @@ export const useBridge = create<BridgeState>((set, get) => {
     try {
       const job = await api.getJobResult(id)
       if (request !== jobDetailRequest || get().activeJob?.jobId !== id) return
-      set({ activeJob: job, activeThreadId: job.threadId || get().activeThreadId, activeJobOutput: job.output || '' })
+      set({ activeJob: job, activeThreadId: job.threadId || get().activeThreadId,
+        activeJobImages: job.images || get().activeJobImages, activeJobOutput: job.output || '' })
       confirmStartedNotice(job)
     } catch (error) {
       if (request === jobDetailRequest) set({ errorBanner: errorText(error) })
@@ -622,7 +630,9 @@ export const useBridge = create<BridgeState>((set, get) => {
         const id = item.id || data.itemId || `item-${event.seq}`
         if (item.type === 'userMessage') {
           const prompt = userText(item)
+          const images = userImages(item)
           if (prompt && !get().activeJobPrompt) set({ activeJobPrompt: prompt })
+          if (images.length) set({ activeJobImages: images })
           return
         }
         if (item.type === 'agentMessage') {
@@ -671,7 +681,9 @@ export const useBridge = create<BridgeState>((set, get) => {
       } else if (type === 'item/completed' && item) {
         if (item.type === 'userMessage') {
           const prompt = userText(item)
+          const images = userImages(item)
           if (prompt && !get().activeJobPrompt) set({ activeJobPrompt: prompt })
+          if (images.length) set({ activeJobImages: images })
           return
         }
         if (item.type === 'agentMessage') {
@@ -759,7 +771,7 @@ export const useBridge = create<BridgeState>((set, get) => {
     if (job.threadId) void readSession(job.threadId)
   }
 
-  async function send(prompt: string) {
+  async function send(prompt: string, images: string[] = []) {
     const view = selection
     const sendingState = get()
     const { cwd, activeThreadId, selectedModel, selectedEffort, selectedServiceTier, sandboxMode, backend, approvalPolicy } = sendingState
@@ -767,10 +779,10 @@ export const useBridge = create<BridgeState>((set, get) => {
     const noticeId = pendingFor(sendingState.parameterNotices, key)?.id
     const planned = resolveModelSettings(sendingState).next
     if (noticeId) submittingNotices.add(noticeId)
-    set({ activeJobPrompt: prompt, errorBanner: '', noticeBanner: '' })
+    set({ activeJobPrompt: prompt, activeJobImages: images, errorBanner: '', noticeBanner: '' })
     try {
       const job = await api.createJob({
-        prompt, mode: sandboxMode, backend, approvalPolicy,
+        prompt, images, mode: sandboxMode, backend, approvalPolicy,
         ...(cwd.trim() && { cwd: cwd.trim() }),
         ...(activeThreadId && { threadId: activeThreadId }),
         ...(selectedModel && { model: selectedModel }),
@@ -785,14 +797,14 @@ export const useBridge = create<BridgeState>((set, get) => {
           const threadId = job.threadId || activeThreadId
           const activeSession = get().activeSession?.threadId === threadId ? get().activeSession : null
           set({
-            ...jobActivity(job, prompt), mode: 'session', navTab: 'threads',
+            ...jobActivity(job, prompt, images), mode: 'session', navTab: 'threads',
             activeThreadId: threadId, activeSession, sessionLoading: false, activeJob: job,
             approvals: get().approvals.filter(approval => approval.jobId !== job.jobId),
           })
           streamJob(job)
           void inspectJob(job)
           if (!activeSession) void readSession(threadId)
-        } else openJob(job, prompt, true)
+        } else openJob({ ...job, images: job.images || images }, prompt, true)
         confirmStartedNotice(job)
         const latest = get()
         const latestKey = threadKey(latest.activeThreadId)

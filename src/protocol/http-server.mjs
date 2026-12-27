@@ -90,7 +90,7 @@ function checkFilePath(root, file) {
   }
 }
 
-function serveFile(req, res, url, fileRoot) {
+function serveFile(req, res, url, fileRoot, attachments) {
   const remote = req.socket?.remoteAddress;
   const host = req.headers?.host;
   if ((remote && !['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(remote)) ||
@@ -106,10 +106,15 @@ function serveFile(req, res, url, fileRoot) {
     const root = path.resolve(fileRoot);
     const allowedRoot = fs.realpathSync(root);
     const resolved = requested.startsWith('~/') ? path.join(root, requested.slice(2)) : path.resolve(requested);
-    // Reject traversal and sensitive names even when the requested file is missing.
-    checkFilePath(root, resolved);
-    const real = fs.realpathSync(resolved);
-    checkFilePath(allowedRoot, real);
+    const attachmentRelative = attachments?.dir && path.relative(path.resolve(attachments.dir), resolved);
+    const managedAttachment = attachmentRelative && attachmentRelative !== '..' &&
+      !attachmentRelative.startsWith('..' + path.sep) && !path.isAbsolute(attachmentRelative);
+    // Managed images may live outside fileRoot. All other paths keep the existing root checks.
+    if (!managedAttachment) checkFilePath(root, resolved);
+    const real = managedAttachment
+      ? attachments.validateAttachmentPath(path.isAbsolute(requested) ? requested : resolved)
+      : fs.realpathSync(resolved);
+    if (!managedAttachment) checkFilePath(allowedRoot, real);
     const stat = fs.statSync(real);
     if (!stat.isFile()) throw new BridgeError('INVALID_ARGUMENT', 'Expected a regular file');
 
@@ -270,6 +275,7 @@ export function createHttpHandler(manager, options = {}) {
   const expected = Buffer.from(authToken);
   const automations = options.automations ?? manager.automations;
   const studio = options.studio ?? manager.studio;
+  const attachments = options.attachments ?? manager.attachments;
   const webDistDir = path.resolve(options.webDistDir ?? defaultWebDist);
   return async (req, res) => {
     const url = new URL(req.url || '/', 'http://localhost');
@@ -305,7 +311,7 @@ export function createHttpHandler(manager, options = {}) {
           throw new BridgeError('FORBIDDEN', 'Path traversal is forbidden');
         }
         if (path === '/files') {
-          serveFile(req, res, url, options.fileRoot || manager.config?.fileRoot || os.homedir());
+          serveFile(req, res, url, options.fileRoot || manager.config?.fileRoot || os.homedir(), attachments);
           return;
         }
       }
@@ -331,6 +337,11 @@ export function createHttpHandler(manager, options = {}) {
         res.setHeader('cache-control', 'no-store');
         value = manager.listModels ? await manager.listModels({ refresh })
           : { ok: false, models: [], defaults: null, error: 'Models unavailable' };
+      } else if (req.method === 'POST' && path === '/attachments') {
+        const body = await readJson(req, 16 * 1024 * 1024);
+        if (manager.saveAttachment) value = await manager.saveAttachment(body);
+        else if (attachments) value = await attachments.saveBase64(body);
+        else throw new BridgeError('INVALID_ARGUMENT', 'Attachment storage is unavailable');
       } else if (req.method === 'GET' && path === '/jobs') value = await manager.listJobs(queryFilters(url.searchParams));
       else if (req.method === 'POST' && path === '/jobs') value = await manager.runTask(await readJson(req));
       else if (req.method === 'GET' && path === '/approvals') {

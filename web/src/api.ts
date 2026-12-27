@@ -1,5 +1,5 @@
 import type {
-  AccountQuota, CreateWorktreeInput, CreateWorktreeResult, Health, Job, JobInput,
+  AccountQuota, Attachment, CreateJobInput, CreateWorktreeInput, CreateWorktreeResult, Health, Job,
   ModelDefaults, ModelOption, SessionDetail, SessionSummary, WorktreeListResponse,
   Approval, ApprovalDecision, Automation, AutomationInput, InboxItem, FileSearchResult, McpStatus, StudioFile, StudioDocument,
 } from './types'
@@ -96,7 +96,16 @@ const jobPath = (id: string) => '/jobs/' + encodeURIComponent(id)
 export const getJobs = () => apiFetch<Job[]>('/jobs')
 export const getJob = (id: string) => apiFetch<Job>(jobPath(id))
 export const getJobResult = (id: string) => apiFetch<Job>(jobPath(id) + '/result')
-export const createJob = (input: JobInput) => apiFetch<Job>('/jobs', input)
+export const createJob = (input: CreateJobInput) => apiFetch<Job>('/jobs', input)
+export async function uploadAttachment(file: File): Promise<Attachment> {
+  const dataBase64 = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('无法读取图片'))
+    reader.onerror = () => reject(reader.error || new Error('无法读取图片'))
+    reader.readAsDataURL(file)
+  })
+  return apiFetch<Attachment>('/attachments', { name: file.name, mimeType: file.type, dataBase64 })
+}
 export const steerJob = (id: string, instruction: string) =>
   apiFetch<Job>(jobPath(id) + '/steer', { instruction })
 export const cancelJob = (id: string) => apiFetch<Job>(jobPath(id) + '/cancel', {})

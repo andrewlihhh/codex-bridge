@@ -394,6 +394,11 @@ main > div:has(> .banner) { max-height: 20dvh; overflow-y: auto; }
   background: var(--bg-surface); border: 1px solid var(--border-subtle);
   white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.65;
 }
+.message-images { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 7px; }
+.message-images:last-child { margin-bottom: 0; }
+.message-images a { display: block; border: 1px solid var(--border-strong); border-radius: 12px; overflow: hidden; }
+.message-images img { display: block; width: 112px; height: 112px; object-fit: cover; }
+.message-images a:hover { border-color: var(--text-primary); }
 .answer { min-width: 0; }
 .answer-copy {
   display: inline-flex; align-items: center; gap: 5px; padding: 5px 9px;
@@ -498,14 +503,36 @@ main > div:has(> .banner) { max-height: 20dvh; overflow-y: auto; }
   border: 1px solid var(--border-strong); padding: 12px; box-shadow: var(--shadow);
 }
 .composer { border-radius: 26px; }
+.composer.composer-dragging {
+  border: 2px dashed var(--text-primary); padding: 11px;
+  background: var(--bg-elevated);
+}
 .composer:focus-within {
   border-color: color-mix(in srgb, var(--accent) 42%, var(--border-strong));
   box-shadow: var(--shadow), 0 0 0 3px color-mix(in srgb, var(--accent) 9%, transparent);
 }
+.composer.composer-dragging:focus-within { border-color: var(--text-primary); }
 .composer textarea {
   display: block; min-height: 60px; max-height: min(25dvh, 260px); resize: none;
   line-height: 1.6; padding: 4px 5px; font-size: 15px; margin-bottom: 10px;
 }
+.composer-attachments { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 2px 3px 9px; }
+.composer-attachment { position: relative; width: 62px; height: 62px; border: 1px solid var(--border-strong); border-radius: 13px; overflow: hidden; }
+.composer-attachment img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.composer-attachment button {
+  position: absolute; top: 3px; right: 3px; display: grid; place-items: center;
+  width: 19px; height: 19px; border-radius: 50%; background: var(--bg-canvas); color: var(--text-primary);
+  border: 1px solid var(--border-strong);
+}
+.composer-attachment button:hover { background: var(--bg-elevated); }
+.composer-uploading { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--text-secondary); }
+.composer-file-input { display: none; }
+.composer-image-button {
+  display: grid; place-items: center; flex: none; width: 34px; height: 34px;
+  border: 1px solid var(--border-subtle); border-radius: 50%; color: var(--text-secondary);
+  background: var(--bg-sidebar);
+}
+.composer-image-button:hover { color: var(--text-primary); border-color: var(--border-strong); background: var(--bg-hover); }
 .composer-suggestions {
   z-index: 12; overflow-y: auto; overscroll-behavior: contain; padding: 7px;
   border: 1px solid var(--border-strong); border-radius: 20px;

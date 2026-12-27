@@ -3,6 +3,7 @@ import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import { BridgeError, SANDBOX_MODES, TERMINAL_STATUSES } from './backends/interface.mjs';
 import { WorktreeManager } from './worktree.mjs';
+import { AttachmentStore, MAX_IMAGES_PER_JOB } from './attachments.mjs';
 
 const BACKENDS = new Set(['auto', 'app-server', 'exec-json']);
 const REVIEW_TYPES = new Set(['uncommittedChanges', 'baseBranch', 'commit', 'custom']);
@@ -36,11 +37,12 @@ function settingWithSource(thread, job, config) {
 }
 
 export class BridgeManager {
-  constructor({ config, store, locks, appServerBackend, execBackend, worktreeManager }) {
+  constructor({ config, store, locks, appServerBackend, execBackend, worktreeManager, attachments }) {
     this.config = config;
     this.store = store;
     this.locks = locks;
     this.worktreeManager = worktreeManager ?? (store?.dataDir ? new WorktreeManager({ dataDir: store.dataDir }) : null);
+    this.attachments = attachments ?? (store?.dataDir ? new AttachmentStore({ dataDir: store.dataDir }) : null);
     this.appServerBackend = appServerBackend;
     this.execBackend = execBackend;
     this.quotaCache = null;
@@ -164,11 +166,27 @@ export class BridgeManager {
   }
 
   async runTask({ prompt, cwd = process.cwd(), mode = 'read-only', threadId, model, effort, serviceTier, backend,
-    approvalPolicy = 'never', wait = false, waitTimeoutMs = 300000, lockWaitMs } = {}) {
-    if (typeof prompt !== 'string' || !prompt.trim()) throw new BridgeError('INVALID_PROMPT', 'Prompt must be a non-empty string');
+    approvalPolicy = 'never', wait = false, waitTimeoutMs = 300000, lockWaitMs, images } = {}) {
+    if (images !== undefined && (!Array.isArray(images) || images.some(image => typeof image !== 'string'))) {
+      throw new BridgeError('INVALID_ARGUMENT', 'images must be an array of paths');
+    }
+    if (images?.length > MAX_IMAGES_PER_JOB) throw new BridgeError('INVALID_ARGUMENT', `At most ${MAX_IMAGES_PER_JOB} images are allowed`);
+    const validatedImages = images?.map(image => {
+      if (!this.attachments) throw new BridgeError('FORBIDDEN', 'Image path is not a managed attachment');
+      return this.attachments.validateAttachmentPath(image);
+    });
+    if (typeof prompt !== 'string' || (!prompt.trim() && !validatedImages?.length)) {
+      throw new BridgeError('INVALID_PROMPT', 'Prompt must be a non-empty string unless images are provided');
+    }
     if (!SANDBOX_MODES.includes(mode)) throw new BridgeError('INVALID_MODE', `Invalid sandbox mode: ${mode}`);
     if (!['never', 'on-request'].includes(approvalPolicy)) throw new BridgeError('INVALID_ARGUMENT', 'Invalid approval policy');
-    return this.startJob({ kind: 'task', prompt, cwd, mode, threadId, model, effort, serviceTier, backend, approvalPolicy, wait, waitTimeoutMs, lockWaitMs });
+    return this.startJob({ kind: 'task', prompt, cwd, mode, threadId, model, effort, serviceTier, backend, approvalPolicy, wait, waitTimeoutMs, lockWaitMs,
+      ...(images !== undefined ? { images: validatedImages } : {}) });
+  }
+
+  saveAttachment(input) {
+    if (!this.attachments) throw new BridgeError('INVALID_ARGUMENT', 'Attachment storage is unavailable');
+    return this.attachments.saveBase64(input);
   }
 
   async runReview({ cwd = process.cwd(), target = { type: 'uncommittedChanges' }, threadId, model, backend, wait = false, waitTimeoutMs = 300000 } = {}) {
@@ -179,7 +197,7 @@ export class BridgeManager {
     return this.startJob({ kind: 'review', cwd, mode: 'read-only', target, threadId, model, backend, wait, waitTimeoutMs });
   }
 
-  async startJob({ kind, prompt, cwd, mode, target, threadId, model, effort, serviceTier: tier, backend, approvalPolicy = 'never', wait, waitTimeoutMs, lockWaitMs }) {
+  async startJob({ kind, prompt, cwd, mode, target, threadId, model, effort, serviceTier: tier, backend, approvalPolicy = 'never', wait, waitTimeoutMs, lockWaitMs, images }) {
     const serviceTier = normalizeServiceTier(tier);
     const overrides = {
       ...(model ? { model } : {}),
@@ -201,7 +219,8 @@ export class BridgeManager {
       job = this.store.createJob({
         jobId, kind, cwd: resolvedCwd, mode, approvalPolicy, status: 'queued',
         backend: requestedBackend, ownerPid: process.pid, createdAt, updatedAt: createdAt,
-        ...(threadId ? { threadId } : {}), ...overrides, ...(target ? { target } : {})
+        ...(threadId ? { threadId } : {}), ...overrides, ...(target ? { target } : {}),
+        ...(images !== undefined ? { images } : {})
       });
       this.emitJobEvent(jobId, 'job/queued', { backend: requestedBackend });
     } catch (error) { release(); throw error; }
@@ -225,7 +244,7 @@ export class BridgeManager {
       if (info.threadId) this.indexThread(job, info.threadId);
     };
     const options = {
-      jobId, kind, cwd: resolvedCwd, mode, prompt,
+      jobId, kind, cwd: resolvedCwd, mode, prompt, ...(images !== undefined ? { images } : {}),
       threadId, ...overrides, reviewTarget: target,
       outputPath: this.store.jobPaths(jobId).output,
       onEvent, onStarted, approvalPolicy,

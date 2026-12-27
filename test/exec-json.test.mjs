@@ -28,6 +28,14 @@ test('buildArgs uses exact task and resume forms without implicit model or effor
     ['exec', 'review', '--json', '-o', '/out', '--base', 'main']);
 });
 
+test('buildArgs adds image flags for fresh exec only', () => {
+  const options = { cwd: '/example', mode: 'read-only', outputPath: '/out', isGit: true,
+    images: ['/managed/one.png', '/managed/two.jpg'] };
+  assert.deepEqual(buildArgs(options), ['exec', '--json', '-C', '/example', '-s', 'read-only', '-o', '/out',
+    '-i', '/managed/one.png', '-i', '/managed/two.jpg', '-']);
+  assert.equal(buildArgs({ ...options, threadId: 'thread-1' }).includes('-i'), false);
+});
+
 test('buildArgs only sets service_tier when requested for fresh, resume and review commands', () => {
   for (const variant of [{}, { threadId: 'thread-1' }, { kind: 'review' }]) {
     const options = { cwd: '/work', mode: 'read-only', isGit: true, effort: 'high', outputPath: '/out', ...variant };
@@ -69,11 +77,13 @@ fs.writeFileSync(outputPath, 'file fallback');
   const events = [];
   let started;
   const handle = await backend.startRun({ jobId: 'job-1', cwd: dir, mode: 'read-only', prompt,
+    images: ['/managed/one.png', '/managed/two.jpg'],
     outputPath, onEvent: (type, data) => events.push({ type, data }), onStarted: (value) => { started = value; } });
   const result = await handle.done;
   const capture = JSON.parse(fs.readFileSync(outputPath + '.capture.json', 'utf8'));
   assert.equal(capture.prompt, prompt, JSON.stringify(capture));
   assert.ok(!capture.args.includes(prompt));
+  assert.deepEqual(capture.args.slice(-5), ['-i', '/managed/one.png', '-i', '/managed/two.jpg', '-']);
   assert.equal(result.threadId, 'thread-new', JSON.stringify({ result, events }));
   assert.equal(started.threadId, 'thread-new');
   assert.equal(result.status, 'completed');

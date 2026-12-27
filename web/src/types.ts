@@ -175,7 +175,8 @@ export interface TurnItem {
   type: string
   phase?: string | null
   text?: string
-  content?: (string | { type?: string; text?: string })[]
+  content?: (string | { type?: string; text?: string; path?: string })[]
+  images?: string[]
   command?: string | string[]
   changes?: { path?: string; filePath?: string; filename?: string }[]
   files?: string[]
@@ -203,7 +204,17 @@ export interface Job {
   updatedAt?: string
   error?: Failure | null
   output?: string
+  images?: string[]
   events?: JobEvent[]
+}
+
+export interface Attachment {
+  id: string
+  path: string
+  name: string
+  mimeType: string
+  size: number
+  previewUrl: string
 }
 
 export interface JobEvent {
@@ -241,7 +252,7 @@ export interface ActivityStep {
   exitCode?: number | null
 }
 
-export interface JobInput {
+export interface CreateJobInput {
   approvalPolicy?: ApprovalPolicy
   prompt: string
   cwd?: string
@@ -251,7 +262,10 @@ export interface JobInput {
   model?: string
   effort?: string
   serviceTier?: ServiceTier
+  images?: string[]
 }
+
+export type JobInput = CreateJobInput
 
 export type ApprovalPolicy = 'never' | 'on-request'
 export type ApprovalDecision = 'accept' | 'acceptForSession' | 'decline' | 'cancel'

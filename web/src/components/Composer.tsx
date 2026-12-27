@@ -1,11 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
-  ArrowUp, Check, CornerDownRight, Folder, LoaderCircle, Shield, Square, X, Zap,
+  ArrowUp, Check, CornerDownRight, Folder, ImagePlus, LoaderCircle, Shield, Square, X, Zap,
 } from 'lucide-react'
 import { currentModel, isActive, resolveModelSettings, useBridge } from '../store'
-import { getStudio, searchFiles } from '../api'
-import type { ApprovalPolicy, Backend, FileSearchEntry, Job, SandboxMode, ServiceTier, StudioFile } from '../types'
+import { getStudio, searchFiles, uploadAttachment, withAuthQuery } from '../api'
+import type { ApprovalPolicy, Attachment, Backend, FileSearchEntry, Job, SandboxMode, ServiceTier, StudioFile } from '../types'
 import { folderLabel } from '../utils/format'
 import { OptionMenu, useFloatingPopover } from './OptionMenu'
 import { canExportCurrentConversation, exportCurrentConversation } from './TopBar'
@@ -133,6 +133,9 @@ function Options() {
 type SuggestionToken = { kind: 'file' | 'slash'; query: string; start: number; end: number }
 type Suggestion = { id: string; label: string; detail: string; kind: 'file' | 'quick' | 'skill'; value: string }
 const skillCache = new Map<string, Promise<StudioFile[]>>()
+const imageTypes = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
+const maxImageBytes = 10 * 1024 * 1024
+const maxImages = 4
 
 function tokenAtCaret(value: string, caret: number): SuggestionToken | null {
   const before = value.slice(0, caret)
@@ -155,6 +158,9 @@ export function Composer() {
   const send = useBridge(s => s.send)
   const [prompt, setPrompt] = useState('')
   const [sending, setSending] = useState(false)
+  const [attachments, setAttachments] = useState<Attachment[]>([])
+  const [uploading, setUploading] = useState(0)
+  const [dragging, setDragging] = useState(false)
   const [token, setToken] = useState<SuggestionToken | null>(null)
   const [activeIndex, setActiveIndex] = useState(0)
   const [fileState, setFileState] = useState<{ key: string; files: FileSearchEntry[]; loading: boolean; error: boolean }>({
@@ -164,6 +170,9 @@ export function Composer() {
     cwd: '', files: [], loading: false, error: false,
   })
   const textarea = useRef<HTMLTextAreaElement>(null)
+  const fileInput = useRef<HTMLInputElement>(null)
+  const attachmentsRef = useRef<Attachment[]>([])
+  const pendingUploads = useRef(0)
   const composer = useRef<HTMLDivElement>(null)
   const popup = useRef<HTMLDivElement>(null)
   const composing = useRef(false)
@@ -299,17 +308,76 @@ export function Composer() {
     }
   }
 
+  async function addImages(files: File[]) {
+    if (!files.length) return
+    if (files.some(file => !imageTypes.has(file.type))) {
+      useBridge.setState({ errorBanner: '仅支持 PNG、JPEG、WebP 和 GIF 图片' })
+      return
+    }
+    if (files.some(file => file.size > maxImageBytes)) {
+      useBridge.setState({ errorBanner: '每张图片不能超过 10 MiB' })
+      return
+    }
+    if (attachmentsRef.current.length + pendingUploads.current + files.length > maxImages) {
+      useBridge.setState({ errorBanner: '每条消息最多添加 4 张图片' })
+      return
+    }
+    pendingUploads.current += files.length
+    setUploading(pendingUploads.current)
+    useBridge.setState({ errorBanner: '' })
+    for (const file of files) {
+      try {
+        const attachment = await uploadAttachment(file)
+        attachmentsRef.current = [...attachmentsRef.current, attachment]
+        setAttachments(attachmentsRef.current)
+      } catch (error) {
+        useBridge.setState({ errorBanner: error instanceof Error ? error.message : '图片上传失败' })
+      } finally {
+        pendingUploads.current--
+        setUploading(pendingUploads.current)
+      }
+    }
+  }
+
+  function removeImage(id: string) {
+    attachmentsRef.current = attachmentsRef.current.filter(attachment => attachment.id !== id)
+    setAttachments(attachmentsRef.current)
+  }
+
   async function submit() {
-    if (!prompt.trim() || running || sending) return
+    if ((!prompt.trim() && !attachments.length) || running || sending || uploading) return
+    const imagePaths = attachments.map(attachment => attachment.path)
     setSending(true)
-    if (await send(prompt)) setPrompt(current => current === prompt ? '' : current)
+    if (await send(prompt, imagePaths)) {
+      setPrompt(current => current === prompt ? '' : current)
+      attachmentsRef.current = attachmentsRef.current.filter(attachment => !imagePaths.includes(attachment.path))
+      setAttachments(attachmentsRef.current)
+    }
     setSending(false)
   }
 
   return <div className="composer-area">
     <div className="max-w-3xl mx-auto">
       {running && <JobControls job={job} key={job.jobId} />}
-      <div className="composer" ref={composer}>
+      <div className={'composer' + (dragging ? ' composer-dragging' : '')} ref={composer}
+        onPaste={event => {
+          const files = Array.from(event.clipboardData.files).filter(file => file.type.startsWith('image/'))
+          if (files.length) { event.preventDefault(); void addImages(files) }
+        }}
+        onDragOver={event => {
+          if (!Array.from(event.dataTransfer.types).includes('Files')) return
+          event.preventDefault()
+          event.dataTransfer.dropEffect = 'copy'
+          setDragging(true)
+        }}
+        onDragLeave={event => {
+          if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setDragging(false)
+        }}
+        onDrop={event => {
+          setDragging(false)
+          const files = Array.from(event.dataTransfer.files)
+          if (files.length) { event.preventDefault(); void addImages(files) }
+        }}>
         {(thread || hasPendingChange) && <div className="composer-top-row">
           {thread && <div className="resume" title={thread}>
             <CornerDownRight size={13} />继续当前会话
@@ -319,6 +387,14 @@ export function Composer() {
             <span>{running ? '下条消息将切换：' : '已切换参数：'}{changeText}</span>
             <button type="button" onClick={state.resetModelOverrides}>重置</button>
           </div>}
+        </div>}
+        {(attachments.length > 0 || uploading > 0) && <div className="composer-attachments" aria-label="已添加图片">
+          {attachments.map(attachment => <div className="composer-attachment" key={attachment.id}>
+            <img src={withAuthQuery(attachment.previewUrl)} alt={attachment.name} />
+            <button type="button" aria-label={`移除 ${attachment.name}`} title={`移除 ${attachment.name}`}
+              onClick={() => removeImage(attachment.id)}><X size={12} /></button>
+          </div>)}
+          {uploading > 0 && <div className="composer-uploading" role="status"><LoaderCircle size={16} className="spin" />上传中…</div>}
         </div>}
         <textarea id="prompt" ref={textarea} rows={2} value={prompt} aria-label="发送消息"
           aria-controls={token ? 'composer-suggestions' : undefined}
@@ -359,7 +435,12 @@ export function Composer() {
           }} />
         <div className="flex items-end gap-2">
           <Options />
-          <button className="send" title="发送 (Ctrl / ⌘ + Enter)" disabled={sending || !!running || !prompt.trim()}
+          <input ref={fileInput} className="composer-file-input" type="file"
+            accept="image/png,image/jpeg,image/webp,image/gif" multiple aria-label="选择图片"
+            onChange={event => { void addImages(Array.from(event.currentTarget.files || [])); event.currentTarget.value = '' }} />
+          <button className="composer-image-button" type="button" title="添加图片" aria-label="添加图片"
+            onClick={() => fileInput.current?.click()}><ImagePlus size={18} /></button>
+          <button className="send" title="发送 (Ctrl / ⌘ + Enter)" disabled={sending || !!running || !!uploading || (!prompt.trim() && !attachments.length)}
             onClick={submit}>
             {sending ? <LoaderCircle size={17} className="spin" /> : <ArrowUp size={19} strokeWidth={2.4} />}
           </button>

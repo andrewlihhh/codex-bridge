@@ -342,7 +342,8 @@ test('readThread includes conversation items without reasoning, raw command outp
     if (!args[1].includeTurns) return { id: 'one', source: 'cli' };
     return { thread: { id: 'one', source: 'cli', turns: [
       { id: 'turn', status: 'completed', items: [
-        { type: 'userMessage', id: 'u', content: [{ type: 'text', text: 'Hello' }, { type: 'image' }, '再见'] },
+        { type: 'userMessage', id: 'u', content: [{ type: 'text', text: 'Hello' },
+          { type: 'localImage', path: '/managed/one.png' }, { type: 'image' }, '再见'] },
         { type: 'reasoning', text: 'private' },
         { type: 'commandExecution', id: 'c', command: 'ls', cwd: '/work', status: 'completed',
           exitCode: 0, stdout: 'large', aggregatedOutput: 'large' },
@@ -361,7 +362,7 @@ test('readThread includes conversation items without reasoning, raw command outp
   assert.equal(session.source, 'cli');
   assert.deepEqual(session.turns, [
     { id: 'turn', status: 'completed', error: undefined, items: [
-      { type: 'userMessage', id: 'u', text: 'Hello\n再见' },
+      { type: 'userMessage', id: 'u', text: 'Hello\n再见', images: ['/managed/one.png'] },
       { type: 'commandExecution', id: 'c', command: 'ls', cwd: '/work', status: 'completed', exitCode: 0 },
       { type: 'fileChange', id: 'f', status: 'completed', files: ['a', 'b', 'c'] },
       { type: 'agentMessage', id: 'a', text: 'Done', phase: 'final_answer' },
@@ -372,6 +373,29 @@ test('readThread includes conversation items without reasoning, raw command outp
   const summary = await backend.readThread({ threadId: 'one', includeTurns: false });
   assert.deepEqual(calls[1][1], { threadId: 'one', includeTurns: false });
   assert.deepEqual(summary.turns, []);
+});
+
+test('startRun sends localImage input with text and for image-only turns', async t => {
+  const backend = createBackend();
+  t.after(() => backend.close());
+  const { peer } = await backend.connect();
+  const request = peer.request.bind(peer);
+  const inputs = [];
+  peer.request = async (method, params, options) => {
+    if (method === 'turn/start') inputs.push(params.input);
+    return request(method, params, options);
+  };
+  const withText = await backend.startRun({ prompt: 'inspect', images: ['/managed/one.png', '/managed/two.jpg'],
+    cwd: process.cwd(), mode: 'read-only' });
+  await withText.done;
+  const imageOnly = await backend.startRun({ prompt: '  ', images: ['/managed/three.webp'],
+    cwd: process.cwd(), mode: 'read-only' });
+  await imageOnly.done;
+  assert.deepEqual(inputs, [
+    [{ type: 'text', text: 'inspect' }, { type: 'localImage', path: '/managed/one.png' },
+      { type: 'localImage', path: '/managed/two.jpg' }],
+    [{ type: 'localImage', path: '/managed/three.webp' }],
+  ]);
 });
 
 test('startRun forwards explicit tiers to new threads and turns and reports overrides ahead of defaults', async t => {

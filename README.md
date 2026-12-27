@@ -24,6 +24,7 @@ npm run daemon
 - **实时会话** 按项目搜索、重命名和续聊；运行、思考途中保留完整历史会话，并实时显示中间过程卡片，区分思考中、执行命令或修改文件、处理中、输出最终回复和已结束。可查看额度、本地文件，随时补充指令或取消任务。
 - **会话效率** 使用 Ctrl/⌘+K 快速切换会话、项目目录和常用操作；可复制完整 Markdown 回答，或将当前会话按时间顺序导出为 Markdown。浏览器标题显示运行、待审批及后台完成状态；可选开启系统通知与提示音，设置保存在本地浏览器。
 - **输入快捷引用** 在输入框键入 `@` 可模糊搜索当前项目文件并插入相对路径；在行首键入 `/` 可选择新建对话、打开 Worktrees/自动化/Studio、导出当前会话，或插入 Studio 发现的技能指令。支持方向键、Enter、Tab 和 Esc。
+- **图片输入** 可粘贴、拖拽或通过图片按钮添加 PNG、JPEG、WebP、GIF；每条消息最多 4 张，每张最多 10 MiB。支持仅发送图片，并可在会话中点击缩略图查看原图。
 - **模型参数** 顶部与底部实时展示实际生效的模型、努力程度、Fast 和 Daybreak。参数覆盖按会话隔离；修改后，对话内会提示生效时机与确认状态。
 - **权限与审批** 新会话默认全权限（`danger-full-access`），可随时在界面切换为 `workspace-write` 或 `read-only`。审批默认「自动放行」(`never`)；Web 端可选「执行前审批」(`on-request`)，通过审批卡片批准一次、本会话允许、拒绝或中止。MCP 的 `codex_run` 和自动化使用 `never`。
 - **并行会话** 使用 `git worktree` 隔离目录与分支，可选共享依赖和运行 `.codex/setup.sh`；仅对可信项目启用脚本。
@@ -104,6 +105,8 @@ curl -s http://127.0.0.1:7391/jobs/JOB_ID/result
 ```
 
 `GET /jobs/:id/events` 通过 SSE 回放历史并推送实时事件，重连可传 `Last-Event-ID` 或 `?sinceSeq=`。交互任务可通过 `GET /approvals?jobId=…` 查看请求，向 `POST /approvals/:id` 发送 `{"decision":"accept"}` 等决定。`GET /files/search?cwd=…&q=…&limit=…` 在允许的项目目录内有界搜索文件，过滤敏感路径；启用令牌时需鉴权。其他入口包括 `/sessions`、`/reviews`、`/worktrees`、`/automations`、`/inbox` 和 `/studio/overview`。
+
+图片可通过 `POST /attachments` 提交 `{"name":"photo.png","dataBase64":"<base64>"}`，再把返回的绝对 `path` 放入 `POST /jobs` 的 `images` 数组；`prompt` 可为空。服务端按文件签名验证格式，将图片存入数据目录的私有 `attachments` 子目录，并在 7 天后清理。预览地址由响应的 `previewUrl` 提供。
 
 作业保存在 `~/.codex/codex-bridge`，可以用 `CODEX_BRIDGE_DATA_DIR` 覆盖。写入型任务按工作目录串行；只读任务可并发。进程异常退出后，未完成作业会在下次启动时标记失败。
 

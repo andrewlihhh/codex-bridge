@@ -322,6 +322,58 @@ test('GET and HEAD /files provide safe previews and UTF-8 downloads', async t =>
   assert.match(download.headers['content-disposition'], /^attachment;/);
 });
 
+test('attachments upload, preview outside fileRoot, job image validation and token protection', async t => {
+  const root = mkdtempSync(join(process.cwd(), '.test-attachments-http-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const fileRoot = join(root, 'files');
+  mkdirSync(fileRoot);
+  const manager = new BridgeManager({
+    config: { defaultBackend: 'app-server', lockWaitMs: 1000 },
+    store: new BridgeStore(join(root, 'data')),
+    locks: new WorkspaceLockManager(),
+    appServerBackend: { async startRun(options) {
+      options.onStarted({ threadId: 'image-thread', turnId: 'image-turn' });
+      return { threadId: 'image-thread', turnId: 'image-turn', done: Promise.resolve({ status: 'completed', output: 'ok' }) };
+    } }
+  });
+  t.after(() => manager.shutdown());
+  const handler = createHttpHandler(manager, { fileRoot });
+  const bytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const body = { name: 'pasted.png', mimeType: 'image/jpeg', dataBase64: bytes.toString('base64') };
+  const upload = await direct(handler, 'POST', '/attachments', body);
+  assert.equal(upload.status, 200);
+  assert.equal(upload.json.name, 'pasted.png');
+  assert.equal(upload.json.mimeType, 'image/png');
+  assert.equal(upload.json.size, bytes.length);
+  assert.equal(upload.json.path.startsWith(fileRoot), false);
+  const preview = await direct(handler, 'GET', upload.json.previewUrl);
+  assert.equal(preview.status, 200);
+  assert.equal(preview.headers['content-type'], 'image/png');
+  assert.equal(preview.headers['content-length'], bytes.length);
+  assert.equal(preview.headers['x-content-type-options'], 'nosniff');
+  assert.equal((await direct(handler, 'HEAD', upload.json.previewUrl)).status, 200);
+  const alias = join(manager.attachments.dir, 'alias.png');
+  symlinkSync(upload.json.path, alias);
+  assert.equal((await direct(handler, 'GET', '/files?path=' + encodeURIComponent(alias))).status, 403);
+  assert.equal((await direct(handler, 'GET', '/files?path=' +
+    encodeURIComponent(`${manager.attachments.dir}/../attachments/${upload.json.id}.png`))).status, 403);
+  const accepted = await direct(handler, 'POST', '/jobs', { prompt: ' ', images: [upload.json.path], cwd: root });
+  assert.equal(accepted.status, 200);
+  assert.deepEqual(accepted.json.images, [upload.json.path]);
+  const outside = await direct(handler, 'POST', '/jobs', { prompt: 'look', images: ['/etc/passwd'], cwd: root });
+  assert.equal(outside.status, 403);
+  assert.equal(outside.json.error.code, 'FORBIDDEN');
+  const tooMany = await direct(handler, 'POST', '/jobs', { prompt: 'look', images: Array(5).fill(upload.json.path), cwd: root });
+  assert.equal(tooMany.status, 400);
+  assert.equal(tooMany.json.error.code, 'INVALID_ARGUMENT');
+  const protectedHandler = createHttpHandler(manager, { fileRoot, authToken: 'secret' });
+  assert.equal((await direct(protectedHandler, 'POST', '/attachments', body)).status, 401);
+  assert.equal((await direct(protectedHandler, 'GET', upload.json.previewUrl)).status, 401);
+  assert.equal((await direct(protectedHandler, 'POST', '/attachments', body,
+    { 'x-bridge-token': 'secret' })).status, 200);
+  assert.equal((await direct(protectedHandler, 'GET', upload.json.previewUrl + '&token=secret')).status, 200);
+});
+
 test('/files confines regular files to the configured root and denies credentials and symlink escapes', async t => {
   const { handler, fileRoot, fileUrl } = fileFixture(t);
   const outside = resolve('package.json');
