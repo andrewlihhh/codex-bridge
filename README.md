@@ -1,14 +1,62 @@
 # codex-bridge
 
-`codex-bridge` 将 Codex CLI 封装成 Web 工作台、MCP 工具、HTTP API 和命令行。默认使用 `codex app-server`。自动模式下，非交互任务可在后端启动或初始化失败时回退到 `codex exec --json`。模型、推理强度和服务层级沿用 Codex 配置，除非调用方显式指定。
-
-```text
-Antigravity ── MCP Stdio / Streamable HTTP ── codex-bridge
-                                              ├── AppServerBackend ── Codex
-                                              └── ExecJsonBackend ─── Codex
-```
+`codex-bridge` 是 **Codex CLI MCP 中间件与 Web 工作台**，提供 **Streamable HTTP / Stdio MCP**、Web Workbench、HTTP API 和 CLI。默认通过本地 `codex app-server` 长连接复用 Codex 登录态与配置，让 Antigravity 等 AI Agent 稳定调用 Daybreak。自动模式下，非交互任务可在 app-server 启动或初始化失败时回退到 `codex exec --json`。
 
 使用 Node.js 24，并在本机安装和登录 Codex CLI。后端无第三方运行时依赖。
+
+```text
+Antigravity / 其他 AI Agent ── Streamable HTTP / Stdio MCP ── codex-bridge
+                                                          ├── AppServerBackend ── codex app-server
+                                                          └── ExecJsonBackend ─── codex exec --json（自动回退）
+```
+
+## 核心亮点：将 Codex CLI 封装为 MCP 服务（解决 Daybreak 反复登录问题）
+
+对于拥有 **Codex Daybreak** 权限的开发者，在 **Antigravity** 等外部 Agent 中直接调用 Codex CLI（如 `codex exec`）容易触发 Codex CLI 的认证/会话 bug，导致频繁掉登录、反复要求重新登录 Daybreak 账号。将 Codex CLI 通过 `codex-bridge` 封装为常驻 **MCP 服务**，维护稳定的本地 `codex app-server` 长连接后，Antigravity 等 Agent 直接通过 MCP 工具调用，即可稳定复用本机登录态与 Daybreak 能力，无需反复重新登录。需要确保只走长连接时，调用 `codex_run` 可指定 `backend: "app-server"`。
+
+Streamable HTTP 与 Stdio 均提供以下 **8 个标准 MCP 工具**：
+
+| 工具 | 用途 |
+| --- | --- |
+| `codex_health` | 检查桥接服务、Codex CLI 和后端状态 |
+| `codex_run` | 启动 Codex 任务，可选择等待结果 |
+| `codex_review` | 审查未提交改动、分支、提交或自定义目标 |
+| `codex_status` | 查询任务状态与最近事件 |
+| `codex_result` | 获取任务结果与最终输出 |
+| `codex_steer` | 向运行中的 app-server 任务追加指令 |
+| `codex_cancel` | 取消运行中的任务 |
+| `codex_sessions` | 列出或搜索本地 Codex 会话 |
+
+`codex_run` 和 `codex_review` 设置 `wait: false` 可提交后台任务，再用 `codex_status` / `codex_result` 跟踪。写入型任务按工作目录加锁，只读任务可并发；MCP `codex_run` 固定使用 `approvalPolicy: "never"`。未显式覆盖时，模型、推理强度、服务层级和 Daybreak 沿用 `~/.codex/config.toml` 默认值。通过同一守护进程的 HTTP MCP 提交的任务，也可在 Web 工作台实时查看。
+
+## Antigravity / MCP 客户端快速配置
+
+在 Antigravity 的 `~/.gemini/config/mcp_config.json` 的 `mcpServers` 中加入以下其中一种配置；其他 MCP 客户端使用对应的服务器设置。
+
+**推荐：Streamable HTTP。** 先在项目根目录运行 `npm run daemon`，再配置客户端连接常驻守护进程：
+
+```json
+{
+  "mcpServers": {
+    "codex-bridge": {
+      "url": "http://127.0.0.1:7391/mcp"
+    }
+  }
+}
+```
+
+**Stdio：** 客户端启动独立的 MCP 进程。将示例路径替换为项目实际路径：
+
+```json
+{
+  "mcpServers": {
+    "codex-bridge": {
+      "command": "node",
+      "args": ["/path/to/codex-bridge/bin/codex-bridge-mcp.mjs"]
+    }
+  }
+}
+```
 
 ## Web 工作台
 
@@ -52,35 +100,6 @@ scripts/dev-stack.sh stop     # 停止两个服务
 ```
 
 默认端口为 `7391` 和 `4400`。可用 `CODEX_BRIDGE_PORT`、`AGY_HUB_PORT`、`AI_WEB_TMUX_SESSION` 和 `AI_WEB_WORKDIR` 覆盖端口、会话名和 Hub 工作目录。`AI_WEB_MANAGER` 可设为 `auto`（默认）、`systemd` 或 `tmux`；`CODEX_BRIDGE_SERVICE`、`AGY_HUB_SERVICE` 可覆盖服务名。tmux 模式下，`AGY_REMOTE_CONTROL` 默认为 `0`；设为 `1` 可启用远程控制，按需设置 `AGY_REMOTE_CONTROL_NAME`，默认留空。可执行文件路径由 `NODE_BIN`、`CODEX_BIN` 和 `AGY_BIN` 指定。Hub 地址可能含有访问令牌，请勿公开分享。
-
-## Antigravity MCP 配置
-
-在 `~/.gemini/config/mcp_config.json` 的 `mcpServers` 中加入以下其中一种配置。以下命令只展示配置内容，不会修改该文件。
-
-Stdio：
-
-```json
-{
-  "mcpServers": {
-    "codex-bridge": {
-      "command": "/path/to/codex-bridge/bin/codex-bridge-mcp.mjs",
-      "args": []
-    }
-  }
-}
-```
-
-Streamable HTTP：先启动守护进程，再使用此配置。
-
-```json
-{
-  "mcpServers": {
-    "codex-bridge": {
-      "url": "http://127.0.0.1:7391/mcp"
-    }
-  }
-}
-```
 
 ## 单独启动守护进程与命令行调用
 

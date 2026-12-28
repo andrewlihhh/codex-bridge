@@ -1,7 +1,7 @@
 {
   "name": "codex-bridge",
   "version": "0.1.0",
-  "description": "Codex CLI Web Workbench, Streamable HTTP & Stdio MCP Server, and Job Middleware",
+  "description": "MCP server & Web workbench for Codex CLI — reliable Daybreak access for Antigravity and AI agents without repeated re-login",
   "license": "MIT",
   "repository": {
     "type": "git",
